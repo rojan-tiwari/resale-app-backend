@@ -37,7 +37,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(13);
+        assertThat(applied).isGreaterThanOrEqualTo(14);
     }
 
     @Test
@@ -251,6 +251,13 @@ class FlywayMigrationIntegrationTest {
 
         assertThatThrownBy(() -> jdbc.update("UPDATE listing_reports SET status = 'RESOLVED' WHERE listing_id = ?", listing))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDashboardCountsWhatHappenedLatelyFromIndexesOnTheCreationTime() {
+        assertThat(indexDefinition("idx_users_created_at")).contains("(created_at DESC)");
+        assertThat(indexDefinition("idx_listings_created_at")).contains("(created_at DESC)");
+        assertThat(indexDefinition("idx_messages_created_at")).contains("(created_at DESC)");
     }
 
     @Test
