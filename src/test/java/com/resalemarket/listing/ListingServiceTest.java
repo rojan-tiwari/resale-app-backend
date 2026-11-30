@@ -9,6 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.resalemarket.audit.AuditAction;
+import com.resalemarket.audit.AuditLogService;
+import com.resalemarket.audit.AuditTarget;
 import com.resalemarket.category.CategoryService;
 import com.resalemarket.common.exception.BusinessRuleException;
 import com.resalemarket.common.exception.FieldValidationException;
@@ -17,15 +20,22 @@ import com.resalemarket.common.exception.ResourceNotFoundException;
 import com.resalemarket.common.exception.UnauthorizedException;
 import com.resalemarket.listing.dto.ListingRequest;
 import com.resalemarket.listing.dto.ListingResponse;
+import com.resalemarket.listing.dto.AdminListingView;
 import com.resalemarket.listing.dto.ListingStatusRequest;
+import com.resalemarket.listing.dto.ListingSummaryResponse;
 import com.resalemarket.listing.entity.Listing;
 import com.resalemarket.listing.entity.ListingCondition;
 import com.resalemarket.listing.entity.ListingStatus;
 import com.resalemarket.location.LocationService;
+import com.resalemarket.notification.NotificationService;
+import com.resalemarket.notification.entity.NotificationReference;
+import com.resalemarket.notification.entity.NotificationType;
 import com.resalemarket.support.MutableClock;
 import com.resalemarket.user.UserService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +72,15 @@ class ListingServiceTest {
     @Mock
     private UserService userService;
 
+    @Mock
+    private NotificationService notificationService;
+
+    @Mock
+    private AuditLogService auditLog;
+
+    @Mock
+    private ListingAdminRepository adminRepository;
+
     private final MutableClock clock = new MutableClock(NOW);
     private final UUID sellerId = UUID.randomUUID();
     private final Viewer seller = new Viewer(sellerId, false);
@@ -78,7 +97,8 @@ class ListingServiceTest {
     private ListingService serviceWithReview(boolean requireReview) {
         ListingProperties properties = new ListingProperties(requireReview, DataSize.ofMegabytes(5), new ListingProperties.RateLimits(null, null));
         return new ListingService(
-                repository, imageRepository, access, responses, categoryService, locationService, userService, properties, clock);
+                repository, imageRepository, access, responses, categoryService, locationService, userService, notificationService, auditLog,
+                adminRepository, properties, clock);
     }
 
     private Listing listing(ListingStatus status) {
@@ -225,6 +245,114 @@ class ListingServiceTest {
 
         assertThat(pending.getStatus()).isEqualTo(ListingStatus.ACTIVE);
         verifyNoInteractions(userService, imageRepository);
+    }
+
+    // --- moderation: the seller is told and the trail is written -------------------------------------------------------
+
+    @Test
+    void approvingAListingTellsTheSellerAndIsOnTheTrail() {
+        ListingService reviewing = serviceWithReview(true);
+        Listing pending = ListingFixtures.listing(sellerId, ListingStatus.PENDING_REVIEW);
+        when(access.visible(pending.getId(), admin)).thenReturn(pending);
+
+        reviewing.changeStatus(pending.getId(), admin, new ListingStatusRequest(ListingStatus.ACTIVE, null));
+
+        verify(notificationService).notify(
+                sellerId, NotificationType.LISTING_APPROVED, "Your ad was approved", "\"" + pending.getTitle() + "\" is now live.",
+                NotificationReference.LISTING, pending.getId());
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.captor();
+        verify(auditLog).record(org.mockito.ArgumentMatchers.eq(admin.userId()), org.mockito.ArgumentMatchers.eq(AuditAction.LISTING_APPROVED),
+                org.mockito.ArgumentMatchers.eq(AuditTarget.LISTING), org.mockito.ArgumentMatchers.eq(pending.getId()), details.capture());
+        assertThat(details.getValue()).containsEntry("from", "PENDING_REVIEW").containsEntry("to", "ACTIVE").containsEntry("title", pending.getTitle())
+                .doesNotContainKey("reason");
+    }
+
+    @Test
+    void rejectingAListingGivesTheSellerTheReason() {
+        Listing live = ListingFixtures.listing(sellerId, ListingStatus.ACTIVE);
+        when(access.visible(live.getId(), admin)).thenReturn(live);
+
+        service.changeStatus(live.getId(), admin, new ListingStatusRequest(ListingStatus.REJECTED, "Photos show another item"));
+
+        verify(notificationService).notify(
+                sellerId, NotificationType.LISTING_REJECTED, "Your ad was rejected", "\"" + live.getTitle() + "\": Photos show another item",
+                NotificationReference.LISTING, live.getId());
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.captor();
+        verify(auditLog).record(org.mockito.ArgumentMatchers.eq(admin.userId()), org.mockito.ArgumentMatchers.eq(AuditAction.LISTING_REJECTED),
+                org.mockito.ArgumentMatchers.eq(AuditTarget.LISTING), org.mockito.ArgumentMatchers.eq(live.getId()), details.capture());
+        assertThat(details.getValue()).containsEntry("reason", "Photos show another item").containsEntry("from", "ACTIVE").containsEntry("to", "REJECTED");
+    }
+
+    @Test
+    void anAdministratorTakingAListingDownTellsTheSeller() {
+        Listing live = ListingFixtures.listing(sellerId, ListingStatus.ACTIVE);
+        when(access.visible(live.getId(), admin)).thenReturn(live);
+
+        service.archive(live.getId(), admin);
+
+        verify(notificationService).notify(
+                org.mockito.ArgumentMatchers.eq(sellerId), org.mockito.ArgumentMatchers.eq(NotificationType.LISTING_TAKEN_DOWN),
+                org.mockito.ArgumentMatchers.eq("Your ad was taken down"), org.mockito.ArgumentMatchers.contains("taken down by a moderator"),
+                org.mockito.ArgumentMatchers.eq(NotificationReference.LISTING), org.mockito.ArgumentMatchers.eq(live.getId()));
+        verify(auditLog).record(org.mockito.ArgumentMatchers.eq(admin.userId()), org.mockito.ArgumentMatchers.eq(AuditAction.LISTING_TAKEN_DOWN),
+                org.mockito.ArgumentMatchers.eq(AuditTarget.LISTING), org.mockito.ArgumentMatchers.eq(live.getId()), org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    void anAdministratorMovingTheirOwnListingIsAnOrdinarySeller() {
+        Viewer administratorSeller = new Viewer(sellerId, true);
+        Listing live = ListingFixtures.listing(sellerId, ListingStatus.ACTIVE);
+        when(access.visible(live.getId(), administratorSeller)).thenReturn(live);
+
+        service.changeStatus(live.getId(), administratorSeller, new ListingStatusRequest(ListingStatus.SOLD, null));
+
+        verifyNoInteractions(notificationService, auditLog);
+    }
+
+    @Test
+    void aSellerMovingTheirOwnListingNotifiesAndAuditsNothing() {
+        Listing live = listing(ListingStatus.ACTIVE);
+
+        service.changeStatus(live.getId(), seller, new ListingStatusRequest(ListingStatus.RESERVED, null));
+        service.archive(live.getId(), seller);
+
+        verifyNoInteractions(notificationService, auditLog);
+    }
+
+    @Test
+    void aMoveThatIsRefusedNotifiesAndAuditsNothing() {
+        Listing draft = ListingFixtures.listing(sellerId, ListingStatus.DRAFT);
+        when(access.visible(draft.getId(), admin)).thenReturn(draft);
+
+        assertThatThrownBy(() -> service.changeStatus(draft.getId(), admin, new ListingStatusRequest(ListingStatus.ACTIVE, null)))
+                .isInstanceOf(BusinessRuleException.class);
+
+        verifyNoInteractions(notificationService, auditLog);
+    }
+
+    // --- the administrator's list -----------------------------------------------------------------------------------------
+
+    @Test
+    void theAdministratorsListKeepsTheOrderOfTheQueryAndCarriesTheRejectionReason() {
+        Listing first = ListingFixtures.listing(sellerId, ListingStatus.PENDING_REVIEW);
+        Listing second = ListingFixtures.listing(UUID.randomUUID(), ListingStatus.REJECTED);
+        second.changeStatus(ListingStatus.REJECTED, NOW, "Blurry photos");
+        ListingAdminCriteria criteria = new ListingAdminCriteria(null, " phone ", null);
+        when(adminRepository.count(criteria)).thenReturn(7L);
+        when(adminRepository.ids(criteria, 2, 2L)).thenReturn(List.of(second.getId(), first.getId()));
+        when(repository.findAllById(List.of(second.getId(), first.getId()))).thenReturn(List.of(first, second));   // the database does not keep the order
+        ListingSummaryResponse cardOfSecond = org.mockito.Mockito.mock(ListingSummaryResponse.class);
+        ListingSummaryResponse cardOfFirst = org.mockito.Mockito.mock(ListingSummaryResponse.class);
+        when(responses.summaries(List.of(second, first))).thenReturn(List.of(cardOfSecond, cardOfFirst));
+
+        var page = service.adminSearch(criteria, org.springframework.data.domain.PageRequest.of(1, 2));
+
+        assertThat(criteria.query()).isEqualTo("phone");
+        assertThat(page.totalElements()).isEqualTo(7);
+        assertThat(page.content()).extracting(AdminListingView::listing).containsExactly(cardOfSecond, cardOfFirst);
+        assertThat(page.content()).extracting(AdminListingView::sellerId).containsExactly(second.getSellerId(), sellerId);
+        assertThat(page.content().get(0).rejectionReason()).isEqualTo("Blurry photos");
+        assertThat(page.content().get(1).rejectionReason()).isNull();
     }
 
     // --- archiving ---------------------------------------------------------------------------------------------------

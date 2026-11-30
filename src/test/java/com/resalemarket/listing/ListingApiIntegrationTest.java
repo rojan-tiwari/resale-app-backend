@@ -427,7 +427,7 @@ class ListingApiIntegrationTest extends ListingIntegrationSupport {
     void aRejectedListingMustGoBackToDraftBeforeItCanBeEdited() throws Exception {
         Member sita = member("sita");
         String id = publishedListing(sita);
-        setStatus(admin(), id, "REJECTED", "Photos show a different item").andExpect(status().isOk());
+        setStatus(adminMember("moderator1"), id, "REJECTED", "Photos show a different item").andExpect(status().isOk());
 
         call(put(LISTINGS + "/" + id).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(listingBody())), sita)
                 .andExpect(status().isUnprocessableContent())
@@ -526,11 +526,12 @@ class ListingApiIntegrationTest extends ListingIntegrationSupport {
         Member sita = member("sita");
         Member ram = member("ram");
         String id = publishedListing(sita);
+        Member moderator = adminMember("moderator2");
 
-        setStatus(admin(), id, "REJECTED", null)
+        setStatus(moderator, id, "REJECTED", null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("reason"));
-        setStatus(admin(), id, "REJECTED", "Photos show a different item")
+        setStatus(moderator, id, "REJECTED", "Photos show a different item")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.rejectionReason").value("Photos show a different item"));
@@ -590,7 +591,7 @@ class ListingApiIntegrationTest extends ListingIntegrationSupport {
         call(delete(LISTINGS + "/" + draft), ram).andExpect(status().isNotFound());
         assertThat(statusInDatabase(live)).isEqualTo("ACTIVE");
 
-        call(delete(LISTINGS + "/" + live), admin()).andExpect(status().isNoContent());
+        call(delete(LISTINGS + "/" + live), adminMember("moderator3")).andExpect(status().isNoContent());
         assertThat(statusInDatabase(live)).isEqualTo("ARCHIVED");
         call(delete(LISTINGS + "/7c9e6679-7425-40de-944b-e07fc1f90ae7"), sita).andExpect(status().isNotFound());
     }
