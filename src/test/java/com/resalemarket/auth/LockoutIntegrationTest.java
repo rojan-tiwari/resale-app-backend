@@ -60,8 +60,11 @@ class LockoutIntegrationTest {
         wrongPassword(email);   // the fifth: still the same plain answer, but now the account is locked
 
         assertThat(failedAttempts(email)).isZero();   // the count starts over after a lock
+        // "About 15 minutes": the lock is stamped with the JVM's clock and read back against the database container's clock, which on a
+        // developer machine (Docker running in a virtual machine) can differ by a few milliseconds either way. The upper bound therefore
+        // has half a minute of room; without it the test failed now and then for no reason that had to do with the lock.
         assertThat(jdbc.queryForObject(
-                "SELECT locked_until > now() + interval '14 minutes' AND locked_until <= now() + interval '15 minutes' "
+                "SELECT locked_until > now() + interval '14 minutes' AND locked_until <= now() + interval '15 minutes 30 seconds' "
                         + "FROM users WHERE email = ?", Boolean.class, email)).isTrue();
     }
 
