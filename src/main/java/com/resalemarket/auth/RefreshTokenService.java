@@ -114,6 +114,12 @@ public class RefreshTokenService {
         return repository.revokeActiveForUser(userId, clock.instant(), reason);
     }
 
+    /** Housekeeping: deletes the tokens that expired before {@code before} (the sessions they belonged to ended on their own). */
+    @Transactional
+    public int deleteExpiredBefore(Instant before) {
+        return repository.deleteExpiredBefore(before);
+    }
+
     /** A token that was already rotated came back: a harmless race if it is fresh, theft if it is not. */
     private Optional<Rotation> reused(RefreshToken rotated, Instant now) {
         boolean sessionStillOpen = repository.existsByFamilyIdAndRevokedAtIsNull(rotated.getFamilyId());

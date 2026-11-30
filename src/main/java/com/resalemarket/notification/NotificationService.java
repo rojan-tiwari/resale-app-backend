@@ -110,6 +110,12 @@ public class NotificationService {
         }
     }
 
+    /** Housekeeping: deletes notifications that were read before {@code before}. What the member has not read stays until they do. */
+    @Transactional
+    public int deleteReadBefore(java.time.Instant before) {
+        return repository.deleteReadBefore(before);
+    }
+
     // ------------------------------------------------------------------------------------------------------ internals
 
     private static NotificationResponse toResponse(Notification notification) {

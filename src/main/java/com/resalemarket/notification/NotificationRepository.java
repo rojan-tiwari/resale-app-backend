@@ -28,6 +28,11 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     /** Returns how many rows were deleted: 0 when there is no such notification of this member. */
     long deleteByIdAndUserId(UUID id, UUID userId);
 
+    /** Deletes notifications that were read before {@code before}: served by {@code idx_notifications_read_at}. Unread ones are never touched. */
+    @Modifying
+    @Query("delete from Notification n where n.readAt is not null and n.readAt < :before")
+    int deleteReadBefore(@Param("before") Instant before);
+
     @Modifying
     @Query("update Notification n set n.readAt = :now where n.userId = :userId and n.readAt is null")
     int markAllRead(@Param("userId") UUID userId, @Param("now") Instant now);
