@@ -1,0 +1,89 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [dev, main, "phase-*", "feature/**"]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"          # Mondays: a new vulnerability or Spring Boot patch shows up even when nobody pushed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and test (unit and PostgreSQL integration tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      # The integration tests start PostgreSQL 17 with Testcontainers; the runner has Docker.
+      - name: ./mvnw verify
+        run: ./mvnw -B verify
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: target/surefire-reports
+          retention-days: 7
+
+  spring-boot-patch:
+    name: Newest Spring Boot patch release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the version in pom.xml with the newest release of the same minor version
+        run: |
+          current=$(grep -A2 'spring-boot-starter-parent' pom.xml | grep -oE '<version>[^<]+' | head -1 | sed 's/<version>//')
+          minor="${current%.*}"
+          latest=$(curl -fsS https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-starter-parent/maven-metadata.xml \
+            | grep -oE "<version>${minor//./\\.}\.[0-9]+</version>" | sed -E 's/<\/?version>//g' | sort -V | tail -1)
+          echo "pom.xml: ${current}; newest ${minor}.x on Maven Central: ${latest}"
+          if [ "${current}" != "${latest}" ]; then
+            echo "::warning title=Spring Boot patch release available::pom.xml uses ${current}; ${latest} is out. Patch releases carry security fixes for Spring, Tomcat, Jackson and Hibernate: upgrade."
+          fi
+
+  vulnerabilities:
+    name: Known vulnerabilities in the dependencies and the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan the dependencies declared in pom.xml (HIGH and CRITICAL with a fix available fail the build)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: resalemarket-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan the image (the operating system and the JRE as well)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: resalemarket-api:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
