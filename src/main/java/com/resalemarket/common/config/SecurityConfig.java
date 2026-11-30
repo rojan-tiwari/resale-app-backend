@@ -2,6 +2,7 @@ package com.resalemarket.common.config;
 
 import com.resalemarket.common.security.RestSecurityErrorHandlers;
 import java.util.Map;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,6 +21,7 @@ import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -44,6 +46,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
+// Registered here too, so that any slice of the application that loads this configuration (a web test, say) has its settings.
+@EnableConfigurationProperties(SecurityProperties.class)
 public class SecurityConfig {
 
     /** Public read-only API endpoints: reference data, the category tree, search and the home page lists. */
@@ -101,10 +105,23 @@ public class SecurityConfig {
             HttpSecurity http,
             CorsConfigurationSource corsConfigurationSource,
             RestSecurityErrorHandlers errorHandlers,
-            JwtAuthenticationConverter jwtAuthenticationConverter)
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            SecurityProperties securityProperties)
             throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
+                .headers(headers -> {
+                    // Already on by default: X-Content-Type-Options: nosniff, X-Frame-Options: DENY, no caching of anything that is not
+                    // explicitly cacheable. Added here: no Referer is ever sent from an answer of the API, the browser features the API
+                    // has no use for are switched off, and a Strict-Transport-Security header goes out on every HTTPS answer (the server
+                    // sees HTTPS behind the reverse proxy through the forwarded headers, see application-prod.yml).
+                    headers.referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER));
+                    headers.permissionsPolicyHeader(permissions -> permissions.policy("camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
+                    headers.httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000));
+                    if (securityProperties.hasContentSecurityPolicy()) {
+                        headers.contentSecurityPolicy(csp -> csp.policyDirectives(securityProperties.contentSecurityPolicy()));
+                    }
+                })
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(AbstractHttpConfigurer::disable)

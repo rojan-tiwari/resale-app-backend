@@ -120,6 +120,16 @@ app:
     # per day; only a conversation that is new counts, opening an existing one never does) and `rate-limits.send` sending messages
     # in all conversations together (default 30 per 5 minutes). `rate-limits.poll` covers the calls an open chat repeats every few seconds
     # (reading messages, the unread count, marking as read; default 240 per minute per member, all tabs together).
+  housekeeping:
+    # The nightly clean-up: expired refresh tokens and password-reset links (kept `expired-token-grace` past their expiry) and notifications that
+    # were read more than `read-notification-retention` ago. Every API instance runs it; the deletes are idempotent. The cron is in Asia/Kathmandu.
+    enabled: ${HOUSEKEEPING_ENABLED:true}
+    cron: "0 30 3 * * *"
+    expired-token-grace: 7d
+    read-notification-retention: 90d
+  security:
+    # Content-Security-Policy of every API response; the default (see SecurityProperties) forbids loading anything and framing. Empty = off.
+    # content-security-policy: "default-src 'none'; frame-ancestors 'none'"
   admin:
     # The first administrator account, created at start-up when BOTH are set and no account has this address. An existing account
     # is never changed or promoted by these values (so they cannot be used to take one over). ADMIN_PASSWORD: at least 12 characters.

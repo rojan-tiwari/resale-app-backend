@@ -30,6 +30,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     int revokeActiveForUser(
             @Param("userId") UUID userId, @Param("now") Instant now, @Param("reason") RevocationReason reason);
 
+    /**
+     * Deletes the tokens that expired before {@code before}: they can no longer be used or tell anything about theft. A token that was
+     * rotated points to its successor ({@code replaced_by_id}, set to null when the successor goes), so the order of deletion does not matter.
+     */
+    @Modifying
+    @Query("delete from RefreshToken t where t.expiresAt < :before")
+    int deleteExpiredBefore(@Param("before") Instant before);
+
     /** Revokes every token of the family that is still valid; returns how many there were. */
     @Modifying
     @Query("update RefreshToken t set t.revokedAt = :now, t.revokedReason = :reason "

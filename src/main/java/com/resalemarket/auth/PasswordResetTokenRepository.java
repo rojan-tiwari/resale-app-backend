@@ -2,6 +2,7 @@ package com.resalemarket.auth;
 
 import com.resalemarket.auth.entity.PasswordResetToken;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,6 +19,11 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PasswordResetToken> findByTokenHash(String tokenHash);
+
+    /** Deletes the links that expired before {@code before}, used or not; returns how many. */
+    @Modifying
+    @Query("delete from PasswordResetToken t where t.expiresAt < :before")
+    int deleteExpiredBefore(@Param("before") Instant before);
 
     /** Removes every link of one person that has not been used yet; returns how many there were. */
     @Modifying

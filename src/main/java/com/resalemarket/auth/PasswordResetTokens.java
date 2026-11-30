@@ -55,6 +55,12 @@ public class PasswordResetTokens {
         return token.getUserId();
     }
 
+    /** Housekeeping: deletes the links that expired before {@code before}, whether they were used or not. */
+    @Transactional
+    public int deleteExpiredBefore(Instant before) {
+        return repository.deleteExpiredBefore(before);
+    }
+
     static InvalidTokenException invalid() {
         return new InvalidTokenException(INVALID_LINK);
     }
