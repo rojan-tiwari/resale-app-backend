@@ -4,6 +4,7 @@ import com.resalemarket.common.exception.BusinessRuleException;
 import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.common.exception.ResourceNotFoundException;
 import com.resalemarket.common.storage.ImageInspector;
+import com.resalemarket.common.storage.ImageSanitizer;
 import com.resalemarket.common.storage.InspectedImage;
 import com.resalemarket.common.storage.InvalidImageException;
 import com.resalemarket.common.storage.StorageException;
@@ -38,6 +39,8 @@ import org.springframework.web.multipart.MultipartFile;
  * <ul>
  *   <li><b>The bytes decide what a file is</b> ({@link ImageInspector}); the name and {@code Content-Type} the client sent are
  *       ignored. Every file of a request is checked before any is stored, so a request is all or nothing.</li>
+ *   <li><b>What the phone wrote into the file is removed</b> ({@link ImageSanitizer}): the position, the time, the device and the owner never
+ *       reach the public pages. The picture is not re-encoded; only the orientation is kept, so a photo does not turn sideways.</li>
  *   <li><b>Names are made up by the server</b> (a random UUID plus the extension of the detected format), so an upload cannot
  *       choose where it lands or overwrite anything.</li>
  *   <li><b>Files and rows stay in step.</b> New files are removed again if the transaction does not commit, and the file of a
@@ -218,7 +221,11 @@ public class ListingImageService {
             throw new StorageException("Could not read an uploaded file.", ex);
         }
         try {
-            return new Prepared(bytes, ImageInspector.inspect(bytes));
+            InspectedImage inspected = ImageInspector.inspect(bytes);
+            // What is stored is the picture without what the phone wrote into the file (position, time, device, owner): a seller who
+            // photographs an item at home must not publish where they live. A file that cannot be cleaned is refused, never kept as it is.
+            byte[] clean = ImageSanitizer.stripMetadata(bytes, inspected.type());
+            return new Prepared(clean, inspected);
         } catch (InvalidImageException ex) {
             throw new FieldValidationException("images", name + " " + ex.getMessage());
         }

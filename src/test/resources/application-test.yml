@@ -25,6 +25,8 @@ app:
     root: target/test-uploads    # thrown away by `mvn clean`
   search:
     popular-cache-ttl: 0s        # no caching in tests: each test sees the rows it has just inserted
+  housekeeping:
+    enabled: false               # tests call the service themselves; nothing may delete rows in the middle of another test
   dashboard:
     admin-cache-ttl: 0s          # no caching in tests: each test sees the rows it has just inserted
   favorite:
