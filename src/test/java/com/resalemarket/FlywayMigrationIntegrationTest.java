@@ -37,7 +37,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(12);
+        assertThat(applied).isGreaterThanOrEqualTo(13);
     }
 
     @Test
@@ -189,6 +189,22 @@ class FlywayMigrationIntegrationTest {
         assertThatThrownBy(() -> jdbc.update(
                         "INSERT INTO notifications (user_id, type, title, reference_type) VALUES (?, 'LISTING_APPROVED', 'x', 'LISTING')", member))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theAuditTrailCanBeFilteredByActionNewestFirst() {
+        assertThat(indexDefinition("idx_admin_audit_logs_action")).contains("(action, created_at DESC)");
+    }
+
+    @Test
+    void anAuditRecordKeepsItsActorsAddressWhenTheAccountIsDeleted() {
+        UUID administrator = insertUser("former-admin@example.com");
+        jdbc.update("INSERT INTO admin_audit_logs (actor_id, actor_email, action, target_type) VALUES (?, 'former-admin@example.com', 'USER_SUSPENDED', 'USER')", administrator);
+
+        jdbc.update("DELETE FROM users WHERE id = ?", administrator);
+
+        assertThat(jdbc.queryForObject("SELECT actor_email FROM admin_audit_logs WHERE action = 'USER_SUSPENDED' AND actor_id IS NULL ORDER BY id DESC LIMIT 1", String.class))
+                .isEqualTo("former-admin@example.com");
     }
 
     @Test

@@ -82,12 +82,12 @@ public class User {
             inverseJoinColumns = @JoinColumn(name = "role_id"))
     private Set<Role> roles = new HashSet<>();
 
-    /** A new, active account holding the given role. */
-    public static User register(String email, String passwordHash, Role role) {
+    /** A new, active account holding the given roles. */
+    public static User register(String email, String passwordHash, Role... roles) {
         User user = new User();
         user.email = normaliseEmail(email);
         user.passwordHash = passwordHash;
-        user.roles.add(role);
+        user.roles.addAll(java.util.Arrays.asList(roles));
         return user;
     }
 

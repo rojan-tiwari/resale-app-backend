@@ -124,6 +124,50 @@ class UserServiceTest {
                 .hasMessageContaining("V8");
     }
 
+    // --- the first administrator ----------------------------------------------------------------------------------
+
+    @Test
+    void anAdministratorHoldsBothTheMemberAndTheAdministratorRole() {
+        Role member = UserFixtures.role(Role.USER);
+        Role administrator = UserFixtures.role(Role.ADMIN);
+        when(userRepository.existsByEmail("boss@example.com")).thenReturn(false);
+        when(roleRepository.findByName(Role.USER)).thenReturn(Optional.of(member));
+        when(roleRepository.findByName(Role.ADMIN)).thenReturn(Optional.of(administrator));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> UserFixtures.withIdAndStatus(call.getArgument(0), UUID.randomUUID(), UserStatus.ACTIVE));
+        when(profileRepository.saveAndFlush(any(UserProfile.class))).thenAnswer(call -> call.getArgument(0));
+
+        Optional<UUID> id = service.createAdministrator(new NewUser(" Boss@Example.com ", UserFixtures.HASH, "The Boss", null));
+
+        assertThat(id).isPresent();
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getEmail()).isEqualTo("boss@example.com");
+        assertThat(saved.getValue().getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(saved.getValue().getRoles()).containsExactlyInAnyOrder(member, administrator);
+        verify(profileRepository).saveAndFlush(any(UserProfile.class));
+    }
+
+    @Test
+    void anExistingAccountIsNeitherPromotedNorChanged() {
+        when(userRepository.existsByEmail("boss@example.com")).thenReturn(true);
+
+        assertThat(service.createAdministrator(new NewUser("BOSS@example.com", UserFixtures.HASH, "The Boss", null))).isEmpty();
+
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(profileRepository, roleRepository);
+    }
+
+    @Test
+    void theAdministratorRoleMustHaveBeenSeeded() {
+        when(userRepository.existsByEmail(any())).thenReturn(false);
+        when(roleRepository.findByName(Role.USER)).thenReturn(Optional.of(UserFixtures.role(Role.USER)));
+        when(roleRepository.findByName(Role.ADMIN)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createAdministrator(new NewUser("boss@example.com", UserFixtures.HASH, "The Boss", null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(Role.ADMIN);
+    }
+
     // --- lookups for sign-in ------------------------------------------------------------------------------------
 
     private User account(UUID id, UserStatus status, Role... roles) {
