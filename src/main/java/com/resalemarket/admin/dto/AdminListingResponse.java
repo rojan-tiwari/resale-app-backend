@@ -10,9 +10,10 @@ public record AdminListingResponse(
         ListingSummaryResponse listing,
         @Schema(description = "Who sells it, whatever the standing of their account; null when the account is unknown", nullable = true)
                 AdminUserSummary seller,
-        @Schema(description = "Why a moderator rejected it; only while it is rejected", nullable = true) String rejectionReason) {
+        @Schema(description = "Why a moderator rejected it; only while it is rejected", nullable = true) String rejectionReason,
+        @Schema(description = "Reports about it that still wait for a decision") long unhandledReports) {
 
-    public static AdminListingResponse of(AdminListingView view, AdminUserSummary seller) {
-        return new AdminListingResponse(view.listing(), seller, view.rejectionReason());
+    public static AdminListingResponse of(AdminListingView view, AdminUserSummary seller, long unhandledReports) {
+        return new AdminListingResponse(view.listing(), seller, view.rejectionReason(), unhandledReports);
     }
 }

@@ -5,6 +5,7 @@ import com.resalemarket.common.response.PageResponse;
 import com.resalemarket.listing.ListingAdminCriteria;
 import com.resalemarket.listing.ListingService;
 import com.resalemarket.listing.dto.AdminListingView;
+import com.resalemarket.report.ReportService;
 import com.resalemarket.user.UserService;
 import com.resalemarket.user.dto.AdminUserSummary;
 import java.util.List;
@@ -26,16 +27,21 @@ public class AdminListingService {
 
     private final ListingService listingService;
     private final UserService userService;
+    private final ReportService reportService;
 
-    public AdminListingService(ListingService listingService, UserService userService) {
+    public AdminListingService(ListingService listingService, UserService userService, ReportService reportService) {
         this.listingService = listingService;
         this.userService = userService;
+        this.reportService = reportService;
     }
 
     public PageResponse<AdminListingResponse> search(ListingAdminCriteria criteria, Pageable pageable) {
         PageResponse<AdminListingView> found = listingService.adminSearch(criteria, pageable);
         Map<UUID, AdminUserSummary> sellers = userService.adminSummaries(found.content().stream().map(AdminListingView::sellerId).distinct().toList());
-        List<AdminListingResponse> rows = found.content().stream().map(view -> AdminListingResponse.of(view, sellers.get(view.sellerId()))).toList();
+        Map<UUID, Long> reports = reportService.unhandledCounts(found.content().stream().map(view -> view.listing().id()).toList());
+        List<AdminListingResponse> rows = found.content().stream()
+                .map(view -> AdminListingResponse.of(view, sellers.get(view.sellerId()), reports.getOrDefault(view.listing().id(), 0L)))
+                .toList();
         return PageResponse.from(new PageImpl<>(rows, pageable, found.totalElements()));
     }
 }
