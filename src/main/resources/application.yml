@@ -127,6 +127,8 @@ app:
       email: ${ADMIN_EMAIL:}
       password: ${ADMIN_PASSWORD:}
       display-name: ${ADMIN_DISPLAY_NAME:Administrator}
+  dashboard:
+    admin-cache-ttl: 30s         # how long the administrator's overview is reused (0s = no cache); it counts across large tables
   report:
     # Per signed-in member: `app.report.rate-limits.file.attempts` / `.window` (reports filed, default 10 per day).
   notification:
