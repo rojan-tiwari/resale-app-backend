@@ -28,6 +28,19 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
     Page<Listing> findBySellerIdAndStatusNot(UUID sellerId, ListingStatus status, Pageable pageable);
 
+    /** How many listings each of these sellers has in each status: one grouped query over {@code idx_listings_seller_status}. */
+    @Query("select l.sellerId as sellerId, l.status as status, count(l) as total from Listing l where l.sellerId in :sellerIds group by l.sellerId, l.status")
+    List<SellerStatusCount> countBySellerAndStatus(@Param("sellerIds") Collection<UUID> sellerIds);
+
+    /** One row of {@link #countBySellerAndStatus}. */
+    interface SellerStatusCount {
+        UUID getSellerId();
+
+        ListingStatus getStatus();
+
+        long getTotal();
+    }
+
     /** A seller's public listings; {@code statuses} is always {@link ListingStatus#PUBLIC}. */
     Page<Listing> findBySellerIdAndStatusIn(UUID sellerId, Collection<ListingStatus> statuses, Pageable pageable);
 

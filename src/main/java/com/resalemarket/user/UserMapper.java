@@ -1,5 +1,6 @@
 package com.resalemarket.user;
 
+import com.resalemarket.user.dto.AdminUserView;
 import com.resalemarket.user.dto.UserResponse;
 import com.resalemarket.user.entity.Role;
 import com.resalemarket.user.entity.User;
@@ -25,6 +26,19 @@ public interface UserMapper {
     @Mapping(target = "createdAt", source = "user.createdAt")
     @Mapping(target = "roles", source = "user.roles")
     UserResponse toResponse(User user, UserProfile profile);
+
+    @Mapping(target = "id", source = "user.id")
+    @Mapping(target = "email", source = "user.email")
+    @Mapping(target = "displayName", source = "profile.displayName")
+    @Mapping(target = "phone", source = "profile.phone")
+    @Mapping(target = "status", source = "user.status")
+    @Mapping(target = "roles", source = "user.roles")
+    @Mapping(target = "createdAt", source = "user.createdAt")
+    @Mapping(target = "lastLoginAt", source = "user.lastLoginAt")
+    @Mapping(target = "lockedUntil", source = "user.lockedUntil")
+    @Mapping(target = "suspendedAt", source = "user.suspendedAt")
+    @Mapping(target = "suspensionReason", source = "user.suspensionReason")
+    AdminUserView toAdminView(User user, UserProfile profile);
 
     /** Role names in a stable order (the entity holds a set), so responses and tokens do not change between calls. */
     default List<String> roleNames(Set<Role> roles) {

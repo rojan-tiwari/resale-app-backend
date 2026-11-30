@@ -1,0 +1,76 @@
+package com.resalemarket.admin;
+
+import com.resalemarket.admin.dto.AdminUserResponse;
+import com.resalemarket.audit.AuditAction;
+import com.resalemarket.audit.AuditLogService;
+import com.resalemarket.audit.AuditTarget;
+import com.resalemarket.auth.RefreshTokenService;
+import com.resalemarket.auth.entity.RevocationReason;
+import com.resalemarket.common.response.PageResponse;
+import com.resalemarket.listing.ListingService;
+import com.resalemarket.listing.dto.SellerListingCounts;
+import com.resalemarket.user.AdminUserCriteria;
+import com.resalemarket.user.UserService;
+import com.resalemarket.user.dto.AdminUserView;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * User management for administrators: look accounts up, suspend and reactivate them. The rules (who may be suspended) belong to the
+ * {@code user} module; this service adds what other modules own: ending the person's sessions, counting their listings, and writing
+ * the audit record. A suspension, the end of the sessions and the record are one transaction.
+ */
+@Service
+@Transactional(readOnly = true)
+public class AdminUserService {
+
+    private static final SellerListingCounts NONE = new SellerListingCounts(0, 0);
+
+    private final UserService userService;
+    private final ListingService listingService;
+    private final RefreshTokenService refreshTokens;
+    private final AuditLogService auditLog;
+
+    public AdminUserService(UserService userService, ListingService listingService, RefreshTokenService refreshTokens, AuditLogService auditLog) {
+        this.userService = userService;
+        this.listingService = listingService;
+        this.refreshTokens = refreshTokens;
+        this.auditLog = auditLog;
+    }
+
+    public PageResponse<AdminUserResponse> search(AdminUserCriteria criteria, Pageable pageable) {
+        PageResponse<AdminUserView> found = userService.searchForAdmin(criteria, pageable);
+        Map<UUID, SellerListingCounts> counts = listingService.sellerCounts(found.content().stream().map(AdminUserView::id).toList());
+        List<AdminUserResponse> rows = found.content().stream().map(user -> AdminUserResponse.of(user, counts.getOrDefault(user.id(), NONE))).toList();
+        return PageResponse.from(new PageImpl<>(rows, pageable, found.totalElements()));
+    }
+
+    public AdminUserResponse get(UUID id) {
+        return withCounts(userService.getForAdmin(id));
+    }
+
+    @Transactional
+    public AdminUserResponse suspend(UUID actorId, UUID id, String reason) {
+        AdminUserView suspended = userService.suspend(actorId, id, reason);
+        // The person's open sessions end now; their access token still works for up to 15 minutes, but every write re-checks the account.
+        int sessions = refreshTokens.revokeAll(id, RevocationReason.ADMIN);
+        auditLog.record(actorId, AuditAction.USER_SUSPENDED, AuditTarget.USER, id, Map.of("reason", suspended.suspensionReason(), "sessionsEnded", sessions));
+        return withCounts(suspended);
+    }
+
+    @Transactional
+    public AdminUserResponse reactivate(UUID actorId, UUID id) {
+        AdminUserView reactivated = userService.reactivate(actorId, id);
+        auditLog.record(actorId, AuditAction.USER_REACTIVATED, AuditTarget.USER, id, Map.of());
+        return withCounts(reactivated);
+    }
+
+    private AdminUserResponse withCounts(AdminUserView user) {
+        return AdminUserResponse.of(user, listingService.sellerCounts(List.of(user.id())).getOrDefault(user.id(), NONE));
+    }
+}

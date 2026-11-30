@@ -50,6 +50,9 @@ class UserServiceTest {
     private RoleRepository roleRepository;
 
     @Mock
+    private UserAdminRepository adminRepository;
+
+    @Mock
     private LocationService locationService;
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-11-01T10:00:00Z"));
@@ -59,7 +62,7 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         service = new UserService(
-                userRepository, profileRepository, roleRepository, new UserMapperImpl(), locationService, clock);
+                userRepository, profileRepository, roleRepository, adminRepository, new UserMapperImpl(), locationService, clock);
     }
 
     @Test
