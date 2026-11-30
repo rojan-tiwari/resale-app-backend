@@ -20,12 +20,15 @@ import com.resalemarket.messaging.dto.MessageListResponse;
 import com.resalemarket.messaging.dto.MessageResponse;
 import com.resalemarket.messaging.entity.Conversation;
 import com.resalemarket.messaging.entity.Message;
+import com.resalemarket.notification.NotificationService;
+import com.resalemarket.notification.entity.NotificationReference;
 import com.resalemarket.support.MutableClock;
 import com.resalemarket.user.UserService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +59,9 @@ class MessageServiceTest {
     @Mock
     private UserService userService;
 
+    @Mock
+    private NotificationService notificationService;
+
     private final MutableClock clock = new MutableClock(NOW);
     private final UUID buyer = UUID.randomUUID();
     private final UUID seller = UUID.randomUUID();
@@ -70,7 +76,7 @@ class MessageServiceTest {
 
     private MessageService serviceWith(int maxLength, Duration duplicateWindow) {
         MessagingProperties properties = new MessagingProperties(maxLength, duplicateWindow, new MessagingProperties.RateLimits(null, null, null));
-        return new MessageService(messages, conversations, conversationService, userService, properties, clock);
+        return new MessageService(messages, conversations, conversationService, userService, notificationService, properties, clock);
     }
 
     private Conversation conversation() {
@@ -118,6 +124,34 @@ class MessageServiceTest {
         assertThat(sent.mine()).isTrue();
         assertThat(sent.senderId()).isEqualTo(buyer);
         assertThat(sent.readAt()).isNull();
+    }
+
+    @Test
+    void theOtherPersonIsToldAboutTheMessageByTheSendersName() {
+        buyerMayWrite();
+        when(userService.displayNames(List.of(buyer))).thenReturn(Map.of(buyer, "Sita"));
+
+        service.send(buyer, conversationId, "Is it still available?");
+
+        verify(notificationService).notifyNewMessage(seller, conversationId, "Sita");
+    }
+
+    @Test
+    void aSenderWhoseNameCannotBeFoundIsStillAnnouncedWithoutOne() {
+        buyerMayWrite();   // displayNames answers nothing for an account that is no longer in good standing
+
+        service.send(buyer, conversationId, "Hello");
+
+        verify(notificationService).notifyNewMessage(seller, conversationId, "a member");
+    }
+
+    @Test
+    void nothingIsAnnouncedForAMessageThatIsRefused() {
+        when(conversationService.requireParticipantForUpdate(buyer, conversationId)).thenReturn(conversation);
+
+        assertThatThrownBy(() -> service.send(buyer, conversationId, "   ")).isInstanceOf(FieldValidationException.class);
+
+        verifyNoInteractions(notificationService);
     }
 
     @Test
@@ -409,6 +443,7 @@ class MessageServiceTest {
         when(messages.unreadTotals(buyer)).thenReturn(totals(3, 1));
 
         var left = service.markRead(buyer, conversationId);
+        verify(notificationService).markReferenceRead(buyer, NotificationReference.CONVERSATION, conversationId);
 
         assertThat(left.unreadMessages()).isEqualTo(3);
         assertThat(left.unreadConversations()).isEqualTo(1);

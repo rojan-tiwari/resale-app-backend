@@ -76,7 +76,7 @@ class ListingReviewIntegrationTest extends ListingIntegrationSupport {
         Member sita = member("sita");
         String id = inReview(sita);
 
-        setStatus(admin(), id, "ACTIVE")
+        setStatus(adminMember("moderator4"), id, "ACTIVE")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.publishedAt").isNotEmpty());
@@ -88,7 +88,7 @@ class ListingReviewIntegrationTest extends ListingIntegrationSupport {
         Member sita = member("sita");
         String id = inReview(sita);
 
-        setStatus(admin(), id, "REJECTED", "The photo is not of the item")
+        setStatus(adminMember("moderator5"), id, "REJECTED", "The photo is not of the item")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectionReason").value("The photo is not of the item"));
         setStatus(sita, id, "DRAFT").andExpect(status().isOk());

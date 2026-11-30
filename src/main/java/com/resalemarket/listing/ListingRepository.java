@@ -28,6 +28,34 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
     Page<Listing> findBySellerIdAndStatusNot(UUID sellerId, ListingStatus status, Pageable pageable);
 
+    /** How many listings each of these sellers has in each status: one grouped query over {@code idx_listings_seller_status}. */
+    @Query("select l.sellerId as sellerId, l.status as status, count(l) as total from Listing l where l.sellerId in :sellerIds group by l.sellerId, l.status")
+    List<SellerStatusCount> countBySellerAndStatus(@Param("sellerIds") Collection<UUID> sellerIds);
+
+    /** One row of {@link #countBySellerAndStatus}. */
+    interface SellerStatusCount {
+        UUID getSellerId();
+
+        ListingStatus getStatus();
+
+        long getTotal();
+    }
+
+    /** Live listings per category: one grouped query over the partial index {@code idx_listing_public_category}. {@code statuses} is {@link ListingStatus#PUBLIC}. */
+    @Query("select l.categoryId as categoryId, count(l) as total from Listing l where l.status in :statuses group by l.categoryId")
+    List<CategoryCount> countByCategory(@Param("statuses") Collection<ListingStatus> statuses);
+
+    /** Live listings per subcategory (listings without one are left out). */
+    @Query("select l.subcategoryId as categoryId, count(l) as total from Listing l where l.status in :statuses and l.subcategoryId is not null group by l.subcategoryId")
+    List<CategoryCount> countBySubcategory(@Param("statuses") Collection<ListingStatus> statuses);
+
+    /** One row of {@link #countByCategory} and {@link #countBySubcategory}. */
+    interface CategoryCount {
+        Integer getCategoryId();
+
+        long getTotal();
+    }
+
     /** A seller's public listings; {@code statuses} is always {@link ListingStatus#PUBLIC}. */
     Page<Listing> findBySellerIdAndStatusIn(UUID sellerId, Collection<ListingStatus> statuses, Pageable pageable);
 

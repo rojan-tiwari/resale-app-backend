@@ -64,6 +64,7 @@ abstract class ListingIntegrationSupport {
                         + "WHERE u.email LIKE ?",
                 String.class, pattern);
         keys.forEach(storage::delete);
+        jdbc.update("DELETE FROM admin_audit_logs WHERE actor_email LIKE ?", pattern);
         jdbc.update("DELETE FROM listings WHERE seller_id IN (SELECT id FROM users WHERE email LIKE ?)", pattern);
         jdbc.update("DELETE FROM users WHERE email LIKE ?", pattern);
     }
@@ -77,7 +78,19 @@ abstract class ListingIntegrationSupport {
         return new Member(email, TestAccounts.userIdOf(login), TestAccounts.bearer(login));
     }
 
-    /** An administrator. Phase 6 creates the first real one; until then a correctly signed token with the role is what the API sees. */
+    /**
+     * A real administrator account that signs in (its token carries {@code ROLE_ADMIN}), for tests of the administration screens:
+     * their actions are written to the audit trail with this person as the actor, so the account must exist.
+     */
+    protected Member adminMember(String name) throws Exception {
+        String email = name + "@" + DOMAIN;
+        TestAccounts.register(mockMvc, json, email, TestAccounts.PASSWORD, name);
+        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT u.id, r.id FROM users u, roles r WHERE u.email = ? AND r.name = 'ROLE_ADMIN'", email);
+        var login = TestAccounts.signIn(mockMvc, json, email, TestAccounts.PASSWORD);
+        return new Member(email, TestAccounts.userIdOf(login), TestAccounts.bearer(login));
+    }
+
+    /** An administrator that exists only as a signed token with the role (no account): enough where nothing is recorded about the actor. */
     protected Member admin() {
         String id = UUID.randomUUID().toString();
         return new Member("admin", id, "Bearer " + TestTokens.valid(encoder, id, "ROLE_USER", "ROLE_ADMIN"));

@@ -127,6 +127,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, API_DOCS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info")
                         .permitAll()
+                        // The administration area: administrators only. Each admin controller repeats this with @PreAuthorize, so
+                        // moving or adding a controller can never open it by accident.
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated());
         return http.build();
     }

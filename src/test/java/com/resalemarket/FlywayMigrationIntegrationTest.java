@@ -37,7 +37,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(11);
+        assertThat(applied).isGreaterThanOrEqualTo(14);
     }
 
     @Test
@@ -155,6 +155,109 @@ class FlywayMigrationIntegrationTest {
                         "INSERT INTO conversations (listing_id, buyer_id, seller_id) VALUES (?, ?, ?)",
                         listing, seller, seller))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aMemberHasOneUnreadNewMessageNoticePerConversationUntilItIsRead() {
+        UUID member = insertUser("notified@example.com");
+        UUID conversation = UUID.randomUUID();
+        String insert = "INSERT INTO notifications (user_id, type, title, reference_type, reference_id) "
+                + "VALUES (?, 'NEW_MESSAGE', 'New message', 'CONVERSATION', ?)";
+        jdbc.update(insert, member, conversation);
+
+        assertThatThrownBy(() -> jdbc.update(insert, member, conversation)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aReadNewMessageNoticeDoesNotBlockTheNextOne() {
+        UUID member = insertUser("notified2@example.com");
+        UUID conversation = UUID.randomUUID();
+        String insert = "INSERT INTO notifications (user_id, type, title, reference_type, reference_id) "
+                + "VALUES (?, 'NEW_MESSAGE', 'New message', 'CONVERSATION', ?)";
+        jdbc.update(insert, member, conversation);
+        jdbc.update("UPDATE notifications SET read_at = now() WHERE user_id = ?", member);
+
+        jdbc.update(insert, member, conversation);
+
+        assertThat(count("notifications WHERE user_id = '" + member + "'")).isEqualTo(2);
+    }
+
+    @Test
+    void aNotificationReferenceNeedsBothItsKindAndItsId() {
+        UUID member = insertUser("notified3@example.com");
+
+        assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO notifications (user_id, type, title, reference_type) VALUES (?, 'LISTING_APPROVED', 'x', 'LISTING')", member))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theAuditTrailCanBeFilteredByActionNewestFirst() {
+        assertThat(indexDefinition("idx_admin_audit_logs_action")).contains("(action, created_at DESC)");
+    }
+
+    @Test
+    void anAuditRecordKeepsItsActorsAddressWhenTheAccountIsDeleted() {
+        UUID administrator = insertUser("former-admin@example.com");
+        jdbc.update("INSERT INTO admin_audit_logs (actor_id, actor_email, action, target_type) VALUES (?, 'former-admin@example.com', 'USER_SUSPENDED', 'USER')", administrator);
+
+        jdbc.update("DELETE FROM users WHERE id = ?", administrator);
+
+        assertThat(jdbc.queryForObject("SELECT actor_email FROM admin_audit_logs WHERE action = 'USER_SUSPENDED' AND actor_id IS NULL ORDER BY id DESC LIMIT 1", String.class))
+                .isEqualTo("former-admin@example.com");
+    }
+
+    @Test
+    void aReportWithTheReasonOtherNeedsAnExplanation() {
+        UUID seller = insertUser("rep-seller@example.com");
+        UUID reporter = insertUser("rep-reporter@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'OTHER')", listing, reporter))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aMemberHasOneUnhandledReportPerListingButMayReportAgainOnceItIsHandled() {
+        UUID seller = insertUser("rep-seller2@example.com");
+        UUID reporter = insertUser("rep-reporter2@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        String insert = "INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')";
+        jdbc.update(insert, listing, reporter);
+
+        assertThatThrownBy(() -> jdbc.update(insert, listing, reporter)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aHandledReportCanBeFollowedByANewOneAboutTheSameListing() {
+        UUID seller = insertUser("rep-seller3@example.com");
+        UUID reporter = insertUser("rep-reporter3@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        String insert = "INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')";
+        jdbc.update(insert, listing, reporter);
+        jdbc.update("UPDATE listing_reports SET status = 'DISMISSED', reviewed_at = now() WHERE listing_id = ?", listing);
+
+        jdbc.update(insert, listing, reporter);
+
+        assertThat(count("listing_reports WHERE listing_id = '" + listing + "'")).isEqualTo(2);
+    }
+
+    @Test
+    void aHandledReportMustSayWhenItWasReviewed() {
+        UUID seller = insertUser("rep-seller4@example.com");
+        UUID reporter = insertUser("rep-reporter4@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        jdbc.update("INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')", listing, reporter);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE listing_reports SET status = 'RESOLVED' WHERE listing_id = ?", listing))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDashboardCountsWhatHappenedLatelyFromIndexesOnTheCreationTime() {
+        assertThat(indexDefinition("idx_users_created_at")).contains("(created_at DESC)");
+        assertThat(indexDefinition("idx_listings_created_at")).contains("(created_at DESC)");
+        assertThat(indexDefinition("idx_messages_created_at")).contains("(created_at DESC)");
     }
 
     @Test

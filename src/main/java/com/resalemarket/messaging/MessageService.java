@@ -9,6 +9,8 @@ import com.resalemarket.messaging.dto.MessageResponse;
 import com.resalemarket.messaging.dto.UnreadCountsResponse;
 import com.resalemarket.messaging.entity.Conversation;
 import com.resalemarket.messaging.entity.Message;
+import com.resalemarket.notification.NotificationService;
+import com.resalemarket.notification.entity.NotificationReference;
 import com.resalemarket.user.UserService;
 import java.time.Clock;
 import java.time.Instant;
@@ -38,6 +40,7 @@ public class MessageService {
     private final ConversationRepository conversations;
     private final ConversationService conversationService;
     private final UserService userService;
+    private final NotificationService notificationService;
     private final MessagingProperties properties;
     private final Clock clock;
 
@@ -46,12 +49,14 @@ public class MessageService {
             ConversationRepository conversations,
             ConversationService conversationService,
             UserService userService,
+            NotificationService notificationService,
             MessagingProperties properties,
             Clock clock) {
         this.messages = messages;
         this.conversations = conversations;
         this.conversationService = conversationService;
         this.userService = userService;
+        this.notificationService = notificationService;
         this.properties = properties;
         this.clock = clock;
     }
@@ -78,6 +83,9 @@ public class MessageService {
         rejectRepeat(conversationId, senderId, body, now);
         Message saved = messages.saveAndFlush(Message.of(conversationId, senderId, body, now));
         conversations.touch(conversationId, now);
+        // One notification per conversation until the other person has opened it, so a long chat does not fill their list.
+        String senderName = userService.displayNames(List.of(senderId)).getOrDefault(senderId, "a member");
+        notificationService.notifyNewMessage(conversation.otherParty(senderId), conversationId, senderName);
         return toResponse(saved, senderId);
     }
 
@@ -127,6 +135,7 @@ public class MessageService {
         userService.requireActive(userId);
         conversationService.requireParticipant(userId, conversationId);
         messages.markRead(conversationId, userId, clock.instant());
+        notificationService.markReferenceRead(userId, NotificationReference.CONVERSATION, conversationId);
         return unreadCounts(userId);
     }
 
