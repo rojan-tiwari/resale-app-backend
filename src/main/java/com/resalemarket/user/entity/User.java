@@ -52,6 +52,13 @@ public class User {
     private UserStatus status = UserStatus.ACTIVE;
 
     /** Wrong passwords since the last successful sign-in or lock-out; reset to 0 when the account gets locked. */
+    /** When an administrator suspended the account, and why (shown to administrators only); both are cleared on reactivation. */
+    @Column(name = "suspended_at")
+    private Instant suspendedAt;
+
+    @Column(name = "suspension_reason", length = 500)
+    private String suspensionReason;
+
     @Column(name = "failed_login_attempts", nullable = false)
     private int failedLoginAttempts;
 
@@ -118,6 +125,22 @@ public class User {
         lockedUntil = now.plus(lockout);
         failedLoginAttempts = 0;
         return true;
+    }
+
+    /** An administrator suspends the account. The caller has checked who may be suspended and that it is active. */
+    public void suspend(Instant now, String reason) {
+        status = UserStatus.SUSPENDED;
+        suspendedAt = now;
+        suspensionReason = reason;
+    }
+
+    /** An administrator lifts a suspension. The wrong-password count and any lock-out start afresh. */
+    public void reactivate() {
+        status = UserStatus.ACTIVE;
+        suspendedAt = null;
+        suspensionReason = null;
+        failedLoginAttempts = 0;
+        lockedUntil = null;
     }
 
     /** A correct password: forgets earlier wrong ones and any expired lock, and remembers when. */

@@ -1,11 +1,15 @@
 package com.resalemarket.user;
 
+import com.resalemarket.common.exception.BusinessRuleException;
 import com.resalemarket.common.exception.ConflictException;
 import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.common.exception.ResourceNotFoundException;
 import com.resalemarket.common.exception.UnauthorizedException;
+import com.resalemarket.common.response.PageResponse;
 import com.resalemarket.location.LocationService;
 import com.resalemarket.location.dto.LocationNames;
+import com.resalemarket.user.dto.AdminUserSummary;
+import com.resalemarket.user.dto.AdminUserView;
 import com.resalemarket.user.dto.NewUser;
 import com.resalemarket.user.dto.PublicUserResponse;
 import com.resalemarket.user.dto.UpdateProfileRequest;
@@ -22,6 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -37,6 +43,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final UserProfileRepository profileRepository;
     private final RoleRepository roleRepository;
+    private final UserAdminRepository adminRepository;
     private final UserMapper mapper;
     private final LocationService locationService;
     private final Clock clock;
@@ -45,12 +52,14 @@ public class UserService {
             UserRepository userRepository,
             UserProfileRepository profileRepository,
             RoleRepository roleRepository,
+            UserAdminRepository adminRepository,
             UserMapper mapper,
             LocationService locationService,
             Clock clock) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.roleRepository = roleRepository;
+        this.adminRepository = adminRepository;
         this.mapper = mapper;
         this.locationService = locationService;
         this.clock = clock;
@@ -236,6 +245,100 @@ public class UserService {
      */
     public List<UUID> inactiveUserIds() {
         return userRepository.findIdsByStatusIn(List.of(UserStatus.SUSPENDED, UserStatus.DELETED));
+    }
+
+    // ------------------------------------------------------------------------------------------ for administrators
+
+    /** One page of accounts for the administrator's list, newest first (only {@code page} and {@code size} of the pageable are used). */
+    public PageResponse<AdminUserView> searchForAdmin(AdminUserCriteria criteria, Pageable pageable) {
+        long total = adminRepository.count(criteria);
+        List<UUID> ids = adminRepository.ids(criteria, pageable.getPageSize(), pageable.getOffset());
+        Map<UUID, UserProfile> profiles = profileRepository.findAllById(ids).stream().collect(Collectors.toMap(UserProfile::getId, profile -> profile));
+        Map<UUID, User> users = userRepository.findAllById(ids).stream().collect(Collectors.toMap(User::getId, user -> user));
+        List<AdminUserView> rows = ids.stream().map(id -> mapper.toAdminView(users.get(id), profiles.get(id))).toList();   // the order of the query
+        return PageResponse.from(new PageImpl<>(rows, pageable, total));
+    }
+
+    /**
+     * One account, whatever its standing.
+     *
+     * @throws ResourceNotFoundException if there is no such account
+     */
+    public AdminUserView getForAdmin(UUID id) {
+        User user = userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("User", id));
+        return toAdminView(user);
+    }
+
+    /** Names and addresses of the given accounts, whatever their standing, for an administrator's lists; unknown ids are left out. */
+    public Map<UUID, AdminUserSummary> adminSummaries(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, UserProfile> profiles = profileRepository.findAllById(ids).stream().collect(Collectors.toMap(UserProfile::getId, profile -> profile));
+        return userRepository.findAllById(ids).stream()
+                .filter(user -> profiles.containsKey(user.getId()))
+                .collect(Collectors.toMap(User::getId, user ->
+                        new AdminUserSummary(user.getId(), profiles.get(user.getId()).getDisplayName(), user.getEmail(), user.getStatus())));
+    }
+
+    /**
+     * Suspends an account: it can no longer sign in, its listings leave the public pages, and nothing can be sent to it. Ending the
+     * sessions that are open and writing the audit record are the caller's job (they belong to other modules).
+     *
+     * @throws FieldValidationException  if no reason is given
+     * @throws ResourceNotFoundException if there is no such account
+     * @throws BusinessRuleException     if it is the administrator's own account, another administrator's, or a deleted account
+     * @throws ConflictException         if it is suspended already
+     */
+    @Transactional
+    public AdminUserView suspend(UUID actorId, UUID targetId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new FieldValidationException("reason", "Say why the account is suspended.");
+        }
+        if (actorId.equals(targetId)) {
+            throw new BusinessRuleException("You cannot suspend your own account.");
+        }
+        User user = userRepository.findWithLockById(targetId).orElseThrow(() -> new ResourceNotFoundException("User", targetId));
+        if (user.getRoles().stream().anyMatch(role -> Role.ADMIN.equals(role.getName()))) {
+            throw new BusinessRuleException("An administrator's account cannot be suspended.");
+        }
+        if (user.getStatus() == UserStatus.DELETED) {
+            throw new BusinessRuleException("A deleted account cannot be suspended.");
+        }
+        if (user.getStatus() == UserStatus.SUSPENDED) {
+            throw new ConflictException("This account is already suspended.");
+        }
+        user.suspend(clock.instant(), reason.strip());
+        userRepository.saveAndFlush(user);
+        log.info("User {} suspended by administrator {}", targetId, actorId);
+        return toAdminView(user);
+    }
+
+    /**
+     * Lifts a suspension. The account can sign in again and its listings return to the public pages (the ones that were live).
+     *
+     * @throws ResourceNotFoundException if there is no such account
+     * @throws BusinessRuleException     if the account was deleted
+     * @throws ConflictException         if it is not suspended
+     */
+    @Transactional
+    public AdminUserView reactivate(UUID actorId, UUID targetId) {
+        User user = userRepository.findWithLockById(targetId).orElseThrow(() -> new ResourceNotFoundException("User", targetId));
+        if (user.getStatus() == UserStatus.DELETED) {
+            throw new BusinessRuleException("A deleted account cannot be reactivated.");
+        }
+        if (user.getStatus() != UserStatus.SUSPENDED) {
+            throw new ConflictException("This account is not suspended.");
+        }
+        user.reactivate();
+        userRepository.saveAndFlush(user);
+        log.info("User {} reactivated by administrator {}", targetId, actorId);
+        return toAdminView(user);
+    }
+
+    private AdminUserView toAdminView(User user) {
+        UserProfile profile = profileRepository.findById(user.getId()).orElseThrow(() -> missingProfile(user.getId()));
+        return mapper.toAdminView(user, profile);
     }
 
     private Role requireRole(String name) {

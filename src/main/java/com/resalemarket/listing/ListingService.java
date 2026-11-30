@@ -10,6 +10,7 @@ import com.resalemarket.listing.dto.ListingRequest;
 import com.resalemarket.listing.dto.ListingResponse;
 import com.resalemarket.listing.dto.ListingStatusRequest;
 import com.resalemarket.listing.dto.ListingSummaryResponse;
+import com.resalemarket.listing.dto.SellerListingCounts;
 import com.resalemarket.listing.entity.Listing;
 import com.resalemarket.listing.entity.ListingDetails;
 import com.resalemarket.listing.entity.ListingStatus;
@@ -225,6 +226,26 @@ public class ListingService {
                 .filter(listing -> !inactiveSellers.contains(listing.getSellerId()))
                 .toList();
         return responses.summaries(shown).stream().collect(Collectors.toMap(ListingSummaryResponse::id, Function.identity()));
+    }
+
+    /**
+     * How many listings each seller has: the live ones (what the public can see) and all of them, whatever their status. Every id asked
+     * for is in the answer, with zeros for a seller who has none. One query for any number of sellers (an administrator's list of accounts).
+     */
+    public Map<UUID, SellerListingCounts> sellerCounts(Collection<UUID> sellerIds) {
+        if (sellerIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, long[]> counts = new java.util.HashMap<>();
+        sellerIds.forEach(id -> counts.put(id, new long[2]));
+        for (ListingRepository.SellerStatusCount row : repository.countBySellerAndStatus(sellerIds)) {
+            long[] seller = counts.get(row.getSellerId());
+            seller[1] += row.getTotal();
+            if (row.getStatus().isPublic()) {
+                seller[0] += row.getTotal();
+            }
+        }
+        return counts.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> new SellerListingCounts(e.getValue()[0], e.getValue()[1])));
     }
 
     /** The category (top-level) of each listing, keyed by listing id; unknown ids are left out. Used to see what a member likes. */
