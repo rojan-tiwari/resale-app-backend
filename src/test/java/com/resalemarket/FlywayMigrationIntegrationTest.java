@@ -208,6 +208,52 @@ class FlywayMigrationIntegrationTest {
     }
 
     @Test
+    void aReportWithTheReasonOtherNeedsAnExplanation() {
+        UUID seller = insertUser("rep-seller@example.com");
+        UUID reporter = insertUser("rep-reporter@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'OTHER')", listing, reporter))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aMemberHasOneUnhandledReportPerListingButMayReportAgainOnceItIsHandled() {
+        UUID seller = insertUser("rep-seller2@example.com");
+        UUID reporter = insertUser("rep-reporter2@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        String insert = "INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')";
+        jdbc.update(insert, listing, reporter);
+
+        assertThatThrownBy(() -> jdbc.update(insert, listing, reporter)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aHandledReportCanBeFollowedByANewOneAboutTheSameListing() {
+        UUID seller = insertUser("rep-seller3@example.com");
+        UUID reporter = insertUser("rep-reporter3@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        String insert = "INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')";
+        jdbc.update(insert, listing, reporter);
+        jdbc.update("UPDATE listing_reports SET status = 'DISMISSED', reviewed_at = now() WHERE listing_id = ?", listing);
+
+        jdbc.update(insert, listing, reporter);
+
+        assertThat(count("listing_reports WHERE listing_id = '" + listing + "'")).isEqualTo(2);
+    }
+
+    @Test
+    void aHandledReportMustSayWhenItWasReviewed() {
+        UUID seller = insertUser("rep-seller4@example.com");
+        UUID reporter = insertUser("rep-reporter4@example.com");
+        UUID listing = insertListing(seller, "vehicles", "cars", "Kathmandu");
+        jdbc.update("INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES (?, ?, 'SPAM')", listing, reporter);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE listing_reports SET status = 'RESOLVED' WHERE listing_id = ?", listing))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void categoriesAreLimitedToTwoLevels() {
         assertThatThrownBy(() -> jdbc.update(
                         "INSERT INTO categories (parent_id, name, slug) "

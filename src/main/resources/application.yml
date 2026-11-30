@@ -127,6 +127,8 @@ app:
       email: ${ADMIN_EMAIL:}
       password: ${ADMIN_PASSWORD:}
       display-name: ${ADMIN_DISPLAY_NAME:Administrator}
+  report:
+    # Per signed-in member: `app.report.rate-limits.file.attempts` / `.window` (reports filed, default 10 per day).
   notification:
     # Per signed-in member: `app.notification.rate-limits.poll.attempts` / `.window` (the calls the header repeats, default 240 per
     # minute) and `rate-limits.write` (marking as read and deleting, default 120 per minute).

@@ -218,6 +218,44 @@ public class ListingService {
         return PageResponse.from(new PageImpl<>(rows, pageable, total));
     }
 
+    /**
+     * The cards of these listings whatever their status, with who sells each and why it was rejected, keyed by id; unknown ids are left
+     * out. For the administrator's screens (the reports queue shows the listing each report is about).
+     */
+    public Map<UUID, AdminListingView> adminViews(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        List<Listing> found = repository.findAllById(ids);
+        List<ListingSummaryResponse> cards = responses.summaries(found);
+        Map<UUID, AdminListingView> views = new java.util.HashMap<>();
+        for (int i = 0; i < found.size(); i++) {
+            views.put(found.get(i).getId(), new AdminListingView(cards.get(i), found.get(i).getSellerId(), found.get(i).getRejectionReason()));
+        }
+        return views;
+    }
+
+    /**
+     * Takes down a listing because a report about it was upheld: the listing is rejected with the reason, the seller is told, and the
+     * action is audited (the ordinary moderation path). A listing that is no longer live or waiting for review (the seller withdrew it,
+     * it was sold, someone else took it down) has nothing left to take down.
+     *
+     * @return {@code true} if the listing was rejected now, {@code false} if there was nothing to take down
+     * @throws BusinessRuleException if the listing is the administrator's own
+     */
+    @Transactional
+    public boolean takeDownForReport(UUID administratorId, UUID listingId, String reason) {
+        Listing listing = repository.findWithLockById(listingId).orElse(null);
+        if (listing == null || !(listing.getStatus().isPublic() || listing.getStatus() == ListingStatus.PENDING_REVIEW)) {
+            return false;
+        }
+        if (listing.isOwnedBy(administratorId)) {
+            throw new BusinessRuleException("This is your own listing: archive it from your ads instead of resolving the report with a take-down.");
+        }
+        applyStatus(listing, new Viewer(administratorId, true), ListingStatus.REJECTED, reason);
+        return true;
+    }
+
     // ----------------------------------------------------------------------- for other modules (favourites, discovery)
 
     /**
