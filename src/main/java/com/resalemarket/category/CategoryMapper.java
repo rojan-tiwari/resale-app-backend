@@ -1,5 +1,6 @@
 package com.resalemarket.category;
 
+import com.resalemarket.category.dto.AdminCategoryView;
 import com.resalemarket.category.dto.CategoryResponse;
 import com.resalemarket.category.dto.CategorySummary;
 import com.resalemarket.category.entity.Category;
@@ -13,4 +14,6 @@ public interface CategoryMapper {
     CategoryResponse toResponse(Category category, List<CategoryResponse> children);
 
     CategorySummary toSummary(Category category);
+
+    AdminCategoryView toAdminView(Category category);
 }
