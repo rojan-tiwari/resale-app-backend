@@ -67,9 +67,7 @@ public class UserService {
         if (userRepository.existsByEmail(email)) {
             throw new ConflictException("An account with this email address already exists.");
         }
-        Role role = roleRepository.findByName(Role.USER)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Role " + Role.USER + " does not exist; the Flyway seed migration V8 has not been applied."));
+        Role role = requireRole(Role.USER);
 
         // Flushing makes two things happen inside this call: the database-generated timestamps are read back for the
         // response, and a concurrent registration of the same e-mail fails on uq_users_email (HTTP 409) right here.
@@ -77,6 +75,25 @@ public class UserService {
         UserProfile profile = profileRepository.saveAndFlush(
                 UserProfile.create(user, newUser.displayName(), NepalPhone.normalise(newUser.phone())));
         return mapper.toResponse(user, profile);
+    }
+
+    /**
+     * Creates an active account that is both a member and an administrator, unless the address is already registered: an existing
+     * account is left exactly as it is (never promoted, its password never replaced), so this cannot be used to take one over.
+     *
+     * @return the new account's id, or empty when the address was already registered
+     */
+    @Transactional
+    public Optional<UUID> createAdministrator(NewUser newUser) {
+        String email = User.normaliseEmail(newUser.email());
+        if (userRepository.existsByEmail(email)) {
+            return Optional.empty();
+        }
+        Role member = requireRole(Role.USER);
+        Role administrator = requireRole(Role.ADMIN);
+        User user = userRepository.saveAndFlush(User.register(email, newUser.passwordHash(), member, administrator));
+        profileRepository.saveAndFlush(UserProfile.create(user, newUser.displayName(), NepalPhone.normalise(newUser.phone())));
+        return Optional.of(user.getId());
     }
 
     /** The account with this e-mail address if it exists and may sign in (not suspended or deleted). */
@@ -219,6 +236,12 @@ public class UserService {
      */
     public List<UUID> inactiveUserIds() {
         return userRepository.findIdsByStatusIn(List.of(UserStatus.SUSPENDED, UserStatus.DELETED));
+    }
+
+    private Role requireRole(String name) {
+        return roleRepository.findByName(name)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Role " + name + " does not exist; the Flyway seed migration V8 has not been applied."));
     }
 
     private static boolean isActive(User user) {
