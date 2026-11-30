@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Categories", description = "Two-level category tree")
 public class CategoryController {
 
-    private static final CacheControl CACHE_ONE_HOUR = CacheControl.maxAge(Duration.ofHours(1)).cachePublic();
+    /** Short enough that a category an administrator adds, renames or hides shows up for everyone within minutes. */
+    private static final CacheControl CACHE_FIVE_MINUTES = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
 
     private final CategoryService categoryService;
 
@@ -30,7 +31,7 @@ public class CategoryController {
     @GetMapping
     @Operation(summary = "The category tree", description = "Public. Active top-level categories, each with its active subcategories, in display order.")
     public ResponseEntity<List<CategoryResponse>> tree() {
-        return ResponseEntity.ok().cacheControl(CACHE_ONE_HOUR).body(categoryService.getTree());
+        return ResponseEntity.ok().cacheControl(CACHE_FIVE_MINUTES).body(categoryService.getTree());
     }
 
     @GetMapping("/{id}")
@@ -38,6 +39,6 @@ public class CategoryController {
     @ApiResponse(responseCode = "200", description = "The category")
     @ApiResponse(responseCode = "404", description = "No active category with this id (NOT_FOUND)")
     public ResponseEntity<CategoryResponse> one(@PathVariable Integer id) {
-        return ResponseEntity.ok().cacheControl(CACHE_ONE_HOUR).body(categoryService.getCategory(id));
+        return ResponseEntity.ok().cacheControl(CACHE_FIVE_MINUTES).body(categoryService.getCategory(id));
     }
 }

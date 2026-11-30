@@ -320,6 +320,18 @@ public class ListingService {
         return counts.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> new SellerListingCounts(e.getValue()[0], e.getValue()[1])));
     }
 
+    /**
+     * How many live listings each category and subcategory has, keyed by category id (the two kinds of id never clash: they are rows of one
+     * table). A category without live listings is not in the map. Two queries however many categories there are; for the administrator's
+     * category screen, which warns before a category with live listings is hidden.
+     */
+    public Map<Integer, Long> liveCountsByCategory() {
+        Map<Integer, Long> counts = new java.util.HashMap<>();
+        repository.countByCategory(ListingStatus.PUBLIC).forEach(row -> counts.merge(row.getCategoryId(), row.getTotal(), Long::sum));
+        repository.countBySubcategory(ListingStatus.PUBLIC).forEach(row -> counts.merge(row.getCategoryId(), row.getTotal(), Long::sum));
+        return counts;
+    }
+
     /** The category (top-level) of each listing, keyed by listing id; unknown ids are left out. Used to see what a member likes. */
     public Map<UUID, Integer> categoryIds(Collection<UUID> ids) {
         if (ids.isEmpty()) {

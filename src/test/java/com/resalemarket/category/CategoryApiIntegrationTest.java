@@ -32,7 +32,7 @@ class CategoryApiIntegrationTest {
     void theTreeIsPublicCacheableAndOrderedWithSubcategories() throws Exception {
         mockMvc.perform(get("/api/v1/categories"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("max-age=3600")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=300")))
                 .andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[0].name").value("Mobiles & Tablets"))
                 .andExpect(jsonPath("$[0].slug").value("mobiles-tablets"))
@@ -63,7 +63,7 @@ class CategoryApiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/categories/{id}", id))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("max-age=3600")))
+                .andExpect(header().string("Cache-Control", containsString("max-age=300")))
                 .andExpect(jsonPath("$.name").value("Vehicles"))
                 .andExpect(jsonPath("$.children[0].parentId").value(id));
     }

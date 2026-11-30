@@ -9,16 +9,16 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.Immutable;
 
 /**
  * A category (a root) or a subcategory (its parent is a root); the database allows two levels only. The parent is a plain id,
  * as in the {@code location} module, so loading categories never triggers lazy-loading surprises.
  *
- * <p>Read-only for now: the admin management of Phase 6 will lift {@link Immutable}.
+ * <p>Administrators create categories and edit their name, address, icon, description and order; a category is never deleted (listings
+ * point at it) but can be hidden, and it never changes parent: listings reference the pair (category, subcategory) with a composite
+ * foreign key, so moving one would orphan them.
  */
 @Entity
-@Immutable
 @Table(name = "categories")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -54,5 +54,27 @@ public class Category {
 
     public boolean isRoot() {
         return parentId == null;
+    }
+
+    /** A new, active category. {@code parentId} is {@code null} for a root. */
+    public static Category create(Integer parentId, String name, String slug, String icon, String description, int sortOrder) {
+        Category category = new Category();
+        category.parentId = parentId;
+        category.active = true;
+        category.edit(name, slug, icon, description, sortOrder);
+        return category;
+    }
+
+    /** Replaces everything an administrator may edit. */
+    public void edit(String name, String slug, String icon, String description, int sortOrder) {
+        this.name = name;
+        this.slug = slug;
+        this.icon = icon;
+        this.description = description;
+        this.sortOrder = sortOrder;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 }
