@@ -37,7 +37,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(11);
+        assertThat(applied).isGreaterThanOrEqualTo(12);
     }
 
     @Test
@@ -154,6 +154,40 @@ class FlywayMigrationIntegrationTest {
         assertThatThrownBy(() -> jdbc.update(
                         "INSERT INTO conversations (listing_id, buyer_id, seller_id) VALUES (?, ?, ?)",
                         listing, seller, seller))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aMemberHasOneUnreadNewMessageNoticePerConversationUntilItIsRead() {
+        UUID member = insertUser("notified@example.com");
+        UUID conversation = UUID.randomUUID();
+        String insert = "INSERT INTO notifications (user_id, type, title, reference_type, reference_id) "
+                + "VALUES (?, 'NEW_MESSAGE', 'New message', 'CONVERSATION', ?)";
+        jdbc.update(insert, member, conversation);
+
+        assertThatThrownBy(() -> jdbc.update(insert, member, conversation)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aReadNewMessageNoticeDoesNotBlockTheNextOne() {
+        UUID member = insertUser("notified2@example.com");
+        UUID conversation = UUID.randomUUID();
+        String insert = "INSERT INTO notifications (user_id, type, title, reference_type, reference_id) "
+                + "VALUES (?, 'NEW_MESSAGE', 'New message', 'CONVERSATION', ?)";
+        jdbc.update(insert, member, conversation);
+        jdbc.update("UPDATE notifications SET read_at = now() WHERE user_id = ?", member);
+
+        jdbc.update(insert, member, conversation);
+
+        assertThat(count("notifications WHERE user_id = '" + member + "'")).isEqualTo(2);
+    }
+
+    @Test
+    void aNotificationReferenceNeedsBothItsKindAndItsId() {
+        UUID member = insertUser("notified3@example.com");
+
+        assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO notifications (user_id, type, title, reference_type) VALUES (?, 'LISTING_APPROVED', 'x', 'LISTING')", member))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
