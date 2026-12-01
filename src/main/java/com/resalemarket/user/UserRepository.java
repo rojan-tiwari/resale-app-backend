@@ -35,6 +35,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findWithLockById(UUID id);
 
+    /** Whether the account is active and holds the role, read fresh from the database (an access token may be up to 15 minutes old). */
+    @Query("select count(u) > 0 from User u join u.roles r where u.id = :id and r.name = :roleName and u.status = com.resalemarket.user.entity.UserStatus.ACTIVE")
+    boolean existsActiveWithRole(UUID id, String roleName);
+
     /**
      * Ids of the accounts with one of these statuses. An {@code IN} list (not {@code <> 'ACTIVE'}) so that
      * {@code idx_users_status_created} is used: almost every account is active, and a "not equal" would scan them all.

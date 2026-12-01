@@ -6,6 +6,10 @@ public enum AuditAction {
     ADMIN_BOOTSTRAPPED,
     USER_SUSPENDED,
     USER_REACTIVATED,
+    /** An administrator gave the administrator role to a member. */
+    USER_ADMIN_GRANTED,
+    /** An administrator took the administrator role from another administrator. */
+    USER_ADMIN_REVOKED,
     /** A listing that waited for review was approved and went live. */
     LISTING_APPROVED,
     LISTING_REJECTED,
