@@ -102,11 +102,11 @@ class AdminBootstrapIntegrationTest {
 
     @Test
     void anExistingMemberWithThatAddressIsNeverPromotedNorGivenANewPassword() throws Exception {
-        TestAccounts.register(mockMvc, json, ADDRESS, "the-members-own-password", "A Member");
+        TestAccounts.register(mockMvc, json, ADDRESS, "a quiet river road trip", "A Member");
 
         startUp(ADDRESS, PASSWORD);
 
-        var login = TestAccounts.signIn(mockMvc, json, ADDRESS, "the-members-own-password");
+        var login = TestAccounts.signIn(mockMvc, json, ADDRESS, "a quiet river road trip");
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", TestAccounts.bearer(login)))
                 .andExpect(jsonPath("$.roles", containsInAnyOrder("ROLE_USER")));
         TestAccounts.login(mockMvc, json, ADDRESS, PASSWORD).andExpect(status().isUnauthorized());

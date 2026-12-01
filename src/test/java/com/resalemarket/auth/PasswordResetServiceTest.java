@@ -54,6 +54,8 @@ class PasswordResetServiceTest {
 
     private PasswordResetService service;
 
+    private volatile boolean breached;
+
     private final UserResponse user = new UserResponse(
             USER_ID, "sita@example.com", "Sita Sharma", null, false, null, null, null, null, Instant.now(), List.of("ROLE_USER"));
 
@@ -69,7 +71,8 @@ class PasswordResetServiceTest {
                 new AuthProperties.RateLimits(null, null, null, null, null, null));
         service = new PasswordResetService(
                 userService, tokens, refreshTokens, passwordEncoder, emailSender,
-                new FrontendProperties("https://resalemarket.example/"), properties);
+                new FrontendProperties("https://resalemarket.example/"), properties,
+                new PasswordScreening(password -> breached));
     }
 
     // --- asking for a link --------------------------------------------------------------------------------------
@@ -138,6 +141,22 @@ class PasswordResetServiceTest {
         order.verify(tokens).consume("the-token");
         order.verify(userService).replacePassword(USER_ID, "{bcrypt}new-hash");
         order.verify(refreshTokens).revokeAll(USER_ID, RevocationReason.PASSWORD_CHANGED);
+    }
+
+    @Test
+    void aRefusedNewPasswordChangesNothingSoTheLinkCanBeTriedAgain() {
+        when(tokens.consume("the-token")).thenReturn(USER_ID);
+        when(userService.findActiveById(USER_ID)).thenReturn(Optional.of(user));
+
+        // The member's own name; the whole method runs in one transaction, so the consumed link is given back with the failure.
+        assertThatThrownBy(() -> service.reset("the-token", "sharma family tea shop"))
+                .isInstanceOf(com.resalemarket.common.exception.FieldValidationException.class);
+        breached = true;
+        assertThatThrownBy(() -> service.reset("the-token", "my tea garden is far away"))
+                .isInstanceOf(com.resalemarket.common.exception.FieldValidationException.class);
+
+        verify(userService, never()).replacePassword(any(), any());
+        verifyNoInteractions(refreshTokens, passwordEncoder);
     }
 
     @Test
