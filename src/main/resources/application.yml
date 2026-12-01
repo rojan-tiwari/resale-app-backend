@@ -164,6 +164,8 @@ app:
       secure: true               # HTTPS only; the dev profile turns this off for http://localhost
       same-site: Strict
     password-reset-ttl: 1h       # how long the link in a password-reset e-mail works (it also works only once)
+    session:
+      max-age: 90d               # no sign-in lasts longer than this, however often it is renewed; after it the person signs in again
     max-failed-logins: 5         # this many wrong passwords in a row lock the account ...
     lockout-duration: 15m        # ... for this long (resetting the password lifts the lock at once)
     two-step:

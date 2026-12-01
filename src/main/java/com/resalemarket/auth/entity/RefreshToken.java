@@ -38,6 +38,10 @@ public class RefreshToken {
     @Column(name = "family_id", nullable = false, updatable = false)
     private UUID familyId;
 
+    /** When the sign-in that started this session happened; every token of the session carries it, so the session has an absolute age. */
+    @Column(name = "family_started_at", nullable = false, updatable = false)
+    private Instant familyStartedAt;
+
     /** Lower-case hex SHA-256 of the token: a fixed-width CHAR(64) column. */
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "token_hash", nullable = false, updatable = false, length = 64)
@@ -67,10 +71,18 @@ public class RefreshToken {
     private String userAgent;
 
     public static RefreshToken issue(
-            UUID userId, UUID familyId, String tokenHash, Instant now, Instant expiresAt, String ipAddress, String userAgent) {
+            UUID userId,
+            UUID familyId,
+            Instant familyStartedAt,
+            String tokenHash,
+            Instant now,
+            Instant expiresAt,
+            String ipAddress,
+            String userAgent) {
         RefreshToken token = new RefreshToken();
         token.userId = userId;
         token.familyId = familyId;
+        token.familyStartedAt = familyStartedAt;
         token.tokenHash = tokenHash;
         token.issuedAt = now;
         token.expiresAt = expiresAt;

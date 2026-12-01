@@ -48,7 +48,7 @@ class RefreshTokenServiceTest {
                 5,
                 Duration.ofMinutes(15),
                 new AuthProperties.RateLimits(null, null, null, null, null, null));
-        service = new RefreshTokenService(repository, properties, clock);
+        service = new RefreshTokenService(repository, properties, new SessionProperties(Duration.ofDays(90)), clock);
     }
 
     /** Gives saved tokens an id the way the database would. */
@@ -61,7 +61,12 @@ class RefreshTokenServiceTest {
     }
 
     private RefreshToken stored(String rawToken, Instant issuedAt, Instant expiresAt) {
-        RefreshToken token = RefreshToken.issue(USER, FAMILY, RefreshTokenService.hash(rawToken), issuedAt, expiresAt, null, null);
+        return stored(rawToken, issuedAt, issuedAt, expiresAt);
+    }
+
+    /** A token of a session that began at {@code familyStartedAt}. */
+    private RefreshToken stored(String rawToken, Instant familyStartedAt, Instant issuedAt, Instant expiresAt) {
+        RefreshToken token = RefreshToken.issue(USER, FAMILY, familyStartedAt, RefreshTokenService.hash(rawToken), issuedAt, expiresAt, null, null);
         ReflectionTestUtils.setField(token, "id", UUID.randomUUID());
         when(repository.findByTokenHash(RefreshTokenService.hash(rawToken))).thenReturn(Optional.of(token));
         return token;
@@ -134,6 +139,63 @@ class RefreshTokenServiceTest {
         assertThat(old.getRevokedReason()).isEqualTo(RevocationReason.ROTATED);
         assertThat(old.getRevokedAt()).isEqualTo(START);
         assertThat(old.getReplacedById()).isEqualTo(successor.getId());
+    }
+
+    // --- the absolute age of a session -----------------------------------------------------------------------------
+
+    @Test
+    void aSignInStartsASessionThatKnowsWhenItBegan() {
+        saveAssignsIds();
+
+        service.start(USER, CLIENT);
+
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(repository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getFamilyStartedAt()).isEqualTo(START);
+    }
+
+    @Test
+    void renewingKeepsTheStartOfTheSessionAndStaysWithinTheSlidingPeriodEarlyOn() {
+        saveAssignsIds();
+        Instant began = START.minus(Duration.ofDays(20));
+        stored("old-token", began, START.minus(Duration.ofDays(1)), START.plus(Duration.ofDays(13)));
+
+        service.rotate("old-token", CLIENT);
+
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(repository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getFamilyStartedAt()).isEqualTo(began);
+        assertThat(saved.getValue().getExpiresAt()).isEqualTo(START.plus(Duration.ofDays(14)));
+    }
+
+    @Test
+    void renewingNeverGoesBeyondTheEndOfTheSessionhowEverBusyThePerson() {
+        saveAssignsIds();
+        Instant began = START.minus(Duration.ofDays(80));   // 10 days of the 90 are left; the sliding period alone would give 14
+        stored("old-token", began, START.minus(Duration.ofDays(1)), began.plus(Duration.ofDays(90)));
+
+        Optional<RefreshTokenService.Rotation> rotation = service.rotate("old-token", CLIENT);
+
+        ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(repository).saveAndFlush(saved.capture());
+        assertThat(rotation).isPresent();
+        assertThat(saved.getValue().getExpiresAt()).isEqualTo(began.plus(Duration.ofDays(90))).isEqualTo(START.plus(Duration.ofDays(10)));
+    }
+
+    @Test
+    void aSessionPastItsAbsoluteAgeCannotBeRenewedEvenThoughItWasUsedYesterday() {
+        Instant began = START.minus(Duration.ofDays(91));
+        stored("old-token", began, START.minus(Duration.ofDays(2)), began.plus(Duration.ofDays(90)));   // capped one day ago
+
+        assertThat(service.rotate("old-token", CLIENT)).isEmpty();
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void theSettingMustBePositive() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SessionProperties(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new SessionProperties(Duration.ofDays(-1))).isInstanceOf(IllegalArgumentException.class);
     }
 
     // --- rotate: refusals ----------------------------------------------------------------------------------------

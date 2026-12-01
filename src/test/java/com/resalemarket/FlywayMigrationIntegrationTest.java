@@ -38,7 +38,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(16);
+        assertThat(applied).isGreaterThanOrEqualTo(17);
     }
 
     @Test
@@ -117,6 +117,28 @@ class FlywayMigrationIntegrationTest {
         jdbc.update("UPDATE users SET terms_accepted_at = now(), terms_version = '2026-12-01' WHERE id = ?", user);
 
         assertThatThrownBy(() -> jdbc.update("UPDATE users SET terms_version = NULL WHERE id = ?", user))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aSessionCannotHaveStartedAfterItsToken() {
+        UUID user = insertUser("session1@example.com");
+
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO refresh_tokens (user_id, family_id, token_hash, issued_at, expires_at, family_started_at) "
+                        + "VALUES (?, gen_random_uuid(), ?, now(), now() + interval '1 day', now() + interval '1 hour')",
+                user, "d".repeat(64)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void everyTokenOfASessionNamesWhenTheSessionBegan() {
+        UUID user = insertUser("session2@example.com");
+
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO refresh_tokens (user_id, family_id, token_hash, issued_at, expires_at) "
+                        + "VALUES (?, gen_random_uuid(), ?, now(), now() + interval '1 day')",
+                user, "e".repeat(64)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
