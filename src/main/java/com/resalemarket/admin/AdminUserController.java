@@ -112,6 +112,18 @@ public class AdminUserController {
         return ResponseEntity.ok().cacheControl(NO_STORE).body(users.revokeAdministrator(actor(authentication), id));
     }
 
+    @PostMapping("/{id}/reset-two-step")
+    @Operation(
+            summary = "Remove an account's two-step sign-in",
+            description = "For a person who lost both their phone and their recovery codes: they sign in with the password alone and can set it up again. "
+                    + "Not for your own account. Recorded on the audit trail.")
+    @ApiResponse(responseCode = "404", description = "No such account (NOT_FOUND)")
+    @ApiResponse(responseCode = "409", description = "The account does not use two-step sign-in (CONFLICT)")
+    @ApiResponse(responseCode = "422", description = "Your own account (BUSINESS_RULE_VIOLATION)")
+    public ResponseEntity<AdminUserResponse> resetTwoStep(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(NO_STORE).body(users.resetTwoStep(actor(authentication), id));
+    }
+
     /** Deny-by-default security guarantees a verified administrator's token here; its subject is the administrator's id. */
     private static UUID actor(Authentication authentication) {
         return UUID.fromString(authentication.getName());

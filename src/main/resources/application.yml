@@ -161,6 +161,11 @@ app:
     password-reset-ttl: 1h       # how long the link in a password-reset e-mail works (it also works only once)
     max-failed-logins: 5         # this many wrong passwords in a row lock the account ...
     lockout-duration: 15m        # ... for this long (resetting the password lifts the lock at once)
+    two-step:
+      # Authenticator-app sign-in (TOTP). The key encrypts the secrets: `openssl rand -base64 32`. Empty = derived from JWT_SECRET (development only;
+      # production requires it, see application-prod.yml). require-for-admins: administrators must turn it on before the administration area opens.
+      encryption-key: ${TWO_STEP_ENCRYPTION_KEY:}
+      require-for-admins: ${REQUIRE_ADMIN_TWO_STEP:false}
     password:
       # New passwords are always checked against the local rules (12+ characters, no common password or pattern). This adds a look-up
       # in the published breach lists (Have I Been Pwned, k-anonymity: only 5 characters of a SHA-1 hash leave the server). It needs an

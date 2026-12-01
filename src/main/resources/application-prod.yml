@@ -1,6 +1,6 @@
 # Production profile: SPRING_PROFILES_ACTIVE=prod
 # Required environment variables: DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET, CORS_ALLOWED_ORIGINS,
-# FRONTEND_URL, MAIL_HOST, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM
+# FRONTEND_URL, MAIL_HOST, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM, TWO_STEP_ENCRYPTION_KEY
 # (use an empty CORS_ALLOWED_ORIGINS when a reverse proxy serves the SPA and the API from one origin).
 spring:
   datasource:
@@ -41,6 +41,10 @@ springdoc:
     enabled: false
 
 app:
+  auth:
+    two-step:
+      encryption-key: ${TWO_STEP_ENCRYPTION_KEY}   # required: encrypts the authenticator secrets; `openssl rand -base64 32`. Keep it with the other secrets.
+      require-for-admins: ${REQUIRE_ADMIN_TWO_STEP:true}   # administrators must turn on two-step sign-in before the administration area opens
   frontend:
     url: ${FRONTEND_URL}         # required: password-reset e-mails link to it
   mail:

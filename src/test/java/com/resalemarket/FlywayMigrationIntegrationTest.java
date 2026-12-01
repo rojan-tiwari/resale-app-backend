@@ -24,7 +24,8 @@ class FlywayMigrationIntegrationTest {
     private static final List<String> EXPECTED_TABLES = List.of(
             "users", "roles", "user_roles", "user_profiles", "refresh_tokens", "password_reset_tokens",
             "provinces", "districts", "municipalities", "categories", "listings", "listing_images",
-            "favorites", "conversations", "messages", "notifications", "listing_reports", "admin_audit_logs");
+            "favorites", "conversations", "messages", "notifications", "listing_reports", "admin_audit_logs",
+            "user_totp", "user_recovery_codes");
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -37,7 +38,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(14);
+        assertThat(applied).isGreaterThanOrEqualTo(15);
     }
 
     @Test
@@ -78,6 +79,54 @@ class FlywayMigrationIntegrationTest {
         insertUser("seller@example.com");
 
         assertThatThrownBy(() -> insertUser("seller@example.com")).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    // One rule per test: a violation aborts the surrounding transaction, so a second one in the same test would fail for another reason.
+
+    @Test
+    void aRecoveryCodeHashIsUnique() {
+        UUID user = insertUser("twostep1@example.com");
+        String hash = "a".repeat(64);
+        jdbc.update("INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (?, ?)", user, hash);
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (?, ?)", user, hash))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void anAccountHasAtMostOneAuthenticatorSecret() {
+        UUID user = insertUser("twostep2@example.com");
+        jdbc.update("INSERT INTO user_totp (user_id, secret_encrypted) VALUES (?, 'x')", user);
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO user_totp (user_id, secret_encrypted) VALUES (?, 'y')", user))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theLastUsedTimeStepCannotBeNegative() {
+        UUID user = insertUser("twostep3@example.com");
+        jdbc.update("INSERT INTO user_totp (user_id, secret_encrypted) VALUES (?, 'x')", user);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE user_totp SET last_used_step = -1 WHERE user_id = ?", user))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void twoStepRowsNeedAnAccount() {
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (?, ?)", UUID.randomUUID(), "b".repeat(64)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void twoStepRowsGoWithTheirAccount() {
+        UUID user = insertUser("twostep4@example.com");
+        jdbc.update("INSERT INTO user_totp (user_id, secret_encrypted) VALUES (?, 'x')", user);
+        jdbc.update("INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (?, ?)", user, "c".repeat(64));
+
+        jdbc.update("DELETE FROM users WHERE id = ?", user);
+
+        assertThat(count("user_totp WHERE user_id = '" + user + "'")).isZero();
+        assertThat(count("user_recovery_codes WHERE user_id = '" + user + "'")).isZero();
     }
 
     @Test

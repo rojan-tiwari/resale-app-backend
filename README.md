@@ -29,6 +29,8 @@ Everything comes from environment variables; nothing is read from a file in the 
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | yes (prod) | SMTP (STARTTLS) for the password-reset e-mail |
 | `STORAGE_ROOT` | no | folder for uploaded photos (default `./data/uploads`; `/data/uploads` in the image, a volume) |
 | `LISTING_REQUIRE_REVIEW` | no | `true`: new ads wait for an administrator's approval (default `false`) |
+| `TWO_STEP_ENCRYPTION_KEY` | yes (prod) | base64 of 32 random bytes (`openssl rand -base64 32`): encrypts the authenticator secrets. Empty elsewhere = derived from `JWT_SECRET` |
+| `REQUIRE_ADMIN_TWO_STEP` | no | administrators need two-step sign-in before the administration area opens (default `false`, `true` in the prod profile) |
 | `PASSWORD_BREACH_CHECK` | no | `true`: also refuse new passwords found in published breaches (Have I Been Pwned range API, k-anonymity; needs outgoing HTTPS, fails open). Default `false` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_DISPLAY_NAME` | no | the first administrator, created at start-up when both are set and no such account exists; never changes an existing account |
 | `HOUSEKEEPING_ENABLED` | no | the nightly clean-up of expired tokens and read notifications (default `true`) |

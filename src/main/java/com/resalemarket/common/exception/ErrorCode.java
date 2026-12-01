@@ -20,6 +20,8 @@ public enum ErrorCode {
     /** A single-use link token (e.g. password reset) is unknown, already used or expired; the client offers to request a new one. */
     INVALID_TOKEN,
     TOO_MANY_REQUESTS,
+    /** An administrator has not turned on two-step sign-in yet; the web app sends them to the page where they can. */
+    TWO_STEP_REQUIRED,
     /** An upload is larger than the web server allows; the client tells the person to choose smaller files. */
     PAYLOAD_TOO_LARGE,
     INTERNAL_ERROR;

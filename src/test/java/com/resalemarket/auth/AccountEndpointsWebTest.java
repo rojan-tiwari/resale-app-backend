@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.resalemarket.auth.twostep.TwoStepService;
 import com.resalemarket.common.config.CorsProperties;
 import com.resalemarket.common.config.JwtConfig;
 import com.resalemarket.common.config.JwtProperties;
@@ -85,6 +86,10 @@ class AccountEndpointsWebTest {
 
     @MockitoBean
     private AuthRateLimits rateLimits;
+
+    /** Needed by the interceptor in front of the administration area, which a web slice picks up along with the controllers. */
+    @MockitoBean
+    private TwoStepService twoStep;
 
     /** Needed by {@link SecurityConfig}'s authentication manager; sign-in itself is not exercised here. */
     @MockitoBean
