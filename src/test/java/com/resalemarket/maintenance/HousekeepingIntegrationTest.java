@@ -33,8 +33,8 @@ class HousekeepingIntegrationTest {
 
     private UUID refreshToken(UUID user, String hash, int expiresInDays, UUID replacedBy) {
         return jdbc.queryForObject(
-                "INSERT INTO refresh_tokens (user_id, family_id, token_hash, issued_at, expires_at, replaced_by_id) "
-                        + "VALUES (?, gen_random_uuid(), ?, now() - interval '60 days', now() + make_interval(days => ?), ?) RETURNING id",
+                "INSERT INTO refresh_tokens (user_id, family_id, token_hash, issued_at, expires_at, replaced_by_id, family_started_at) "
+                        + "VALUES (?, gen_random_uuid(), ?, now() - interval '60 days', now() + make_interval(days => ?), ?, now() - interval '60 days') RETURNING id",
                 UUID.class, user, hash, expiresInDays, replacedBy);
     }
 
