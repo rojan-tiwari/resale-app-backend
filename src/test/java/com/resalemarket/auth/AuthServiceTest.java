@@ -61,6 +61,9 @@ class AuthServiceTest {
 
     private AuthService service;
 
+    /** What the screening is told a password is: not breached unless a test says so. */
+    private volatile boolean breached;
+
     private final UserResponse user = new UserResponse(
             USER_ID, "sita@example.com", "Sita", null, false, null, null, null, null, Instant.now(), List.of("ROLE_USER"));
 
@@ -74,7 +77,9 @@ class AuthServiceTest {
                 3,
                 Duration.ofMinutes(20),
                 new AuthProperties.RateLimits(null, null, null, null, null, null));
-        service = new AuthService(userService, passwordEncoder, authenticationManager, accessTokens, refreshTokens, properties);
+        service = new AuthService(
+                userService, passwordEncoder, authenticationManager, accessTokens, refreshTokens, properties,
+                new PasswordScreening(password -> breached));
     }
 
     private Authentication authenticated() {
@@ -309,6 +314,43 @@ class AuthServiceTest {
         service.logout(" ");
 
         verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void aPasswordThatContainsTheAddressOrTheNameIsRefusedBeforeAnythingIsHashedOrStored() {
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "sita-loves-her-garden", "Sita", null)))
+                .isInstanceOf(FieldValidationException.class)
+                .satisfies(ex -> assertThat(((FieldValidationException) ex).getViolations().get(0).field()).isEqualTo("password"));
+
+        verifyNoInteractions(passwordEncoder);
+        verify(userService, never()).createUser(any());
+    }
+
+    @Test
+    void aPasswordFromAPublishedBreachIsRefusedOnRegistration() {
+        breached = true;
+
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "my tea garden is far away", "Sita", null)))
+                .isInstanceOf(FieldValidationException.class)
+                .hasMessage("One or more fields are invalid.");
+
+        verify(userService, never()).createUser(any());
+    }
+
+    @Test
+    void aNewPasswordFromABreachOrWithTheMembersNameIsRefusedAndNothingChanges() {
+        when(userService.getActiveAccount(USER_ID)).thenReturn(user);
+        when(authenticationManager.authenticate(any())).thenReturn(authenticated());
+        breached = true;
+
+        assertThatThrownBy(() -> service.changePassword(USER_ID, new ChangePasswordRequest("correct horse", "my tea garden is far away")))
+                .isInstanceOf(FieldValidationException.class);
+        breached = false;
+        assertThatThrownBy(() -> service.changePassword(USER_ID, new ChangePasswordRequest("correct horse", "sita and her tea garden")))
+                .isInstanceOf(FieldValidationException.class);
+
+        verify(userService, never()).replacePassword(any(), any());
+        verify(refreshTokens, never()).revokeAll(any(), any());
     }
 
     // --- change password --------------------------------------------------------------------------------------------

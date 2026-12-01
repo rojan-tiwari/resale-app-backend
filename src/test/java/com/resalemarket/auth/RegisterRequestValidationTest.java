@@ -73,9 +73,17 @@ class RegisterRequestValidationTest {
     }
 
     @Test
-    void passwordsNeedAtLeastEightCharacters() {
-        assertThat(invalidFields(withPassword("1234567"))).containsExactly("password");
-        assertThat(invalidFields(withPassword("12345678"))).isEmpty();
+    void passwordsNeedAtLeastTwelveCharacters() {
+        assertThat(invalidFields(withPassword("Xq7#mP2$vL9"))).containsExactly("password");     // 11
+        assertThat(invalidFields(withPassword("12345678"))).containsExactly("password");        // the old minimum is no longer enough
+        assertThat(invalidFields(withPassword("Xq7#mP2$vL9z"))).isEmpty();                      // 12
+    }
+
+    @Test
+    void wellKnownPasswordsAndPatternsAreRejectedHoweverLongTheyAre() {
+        assertThat(invalidFields(withPassword("password12345"))).containsExactly("password");
+        assertThat(invalidFields(withPassword("aaaaaaaaaaaaaaaa"))).containsExactly("password");
+        assertThat(invalidFields(withPassword("qwertyuiopasdf"))).containsExactly("password");
     }
 
     @Test
@@ -85,14 +93,15 @@ class RegisterRequestValidationTest {
 
     @Test
     void passwordsAreLimitedToBcryptsSeventyTwoBytes() {
-        assertThat(invalidFields(withPassword("a".repeat(72)))).isEmpty();
-        assertThat(invalidFields(withPassword("a".repeat(73)))).containsExactly("password");
+        String phrase = "correct horse battery staple ".repeat(3);
+        assertThat(invalidFields(withPassword(phrase.substring(0, 72)))).isEmpty();
+        assertThat(invalidFields(withPassword(phrase.substring(0, 73)))).containsExactly("password");
     }
 
     @Test
     void theLimitCountsBytesSoLongNepaliPasswordsAreRejectedCleanlyInsteadOfFailingInTheEncoder() {
-        String twentyFourLetters = "क".repeat(24); // 3 bytes each = 72 bytes
-        String twentyFiveLetters = "क".repeat(25); // 75 bytes
+        String twentyFourLetters = "नेपालकोराजधानीकाठमाडौंहो"; // 3 bytes each = 72 bytes
+        String twentyFiveLetters = "नेपालकोराजधानीकाठमाडौंहोम"; // 75 bytes
 
         assertThat(invalidFields(withPassword(twentyFourLetters))).isEmpty();
         assertThat(invalidFields(withPassword(twentyFiveLetters))).containsExactly("password");

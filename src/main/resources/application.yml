@@ -161,5 +161,10 @@ app:
     password-reset-ttl: 1h       # how long the link in a password-reset e-mail works (it also works only once)
     max-failed-logins: 5         # this many wrong passwords in a row lock the account ...
     lockout-duration: 15m        # ... for this long (resetting the password lifts the lock at once)
+    password:
+      # New passwords are always checked against the local rules (12+ characters, no common password or pattern). This adds a look-up
+      # in the published breach lists (Have I Been Pwned, k-anonymity: only 5 characters of a SHA-1 hash leave the server). It needs an
+      # outgoing HTTPS connection and fails open when the service cannot be reached.
+      breach-check: ${PASSWORD_BREACH_CHECK:false}
     # Rate limits of the public auth endpoints are `app.auth.rate-limits.<rule>.attempts` / `.window`, rules: login, register,
     # forgot-password-by-ip, forgot-password-by-email, reset-password, change-password. The defaults are in AuthProperties.

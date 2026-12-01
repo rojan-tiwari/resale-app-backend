@@ -48,6 +48,7 @@ public class AuthService {
     private final AccessTokenService accessTokens;
     private final RefreshTokenService refreshTokens;
     private final AuthProperties properties;
+    private final PasswordScreening passwordScreening;
 
     public AuthService(
             UserService userService,
@@ -55,13 +56,15 @@ public class AuthService {
             AuthenticationManager authenticationManager,
             AccessTokenService accessTokens,
             RefreshTokenService refreshTokens,
-            AuthProperties properties) {
+            AuthProperties properties,
+            PasswordScreening passwordScreening) {
         this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.accessTokens = accessTokens;
         this.refreshTokens = refreshTokens;
         this.properties = properties;
+        this.passwordScreening = passwordScreening;
     }
 
     /**
@@ -70,6 +73,7 @@ public class AuthService {
      * @throws com.resalemarket.common.exception.ConflictException if the e-mail address is already registered
      */
     public UserResponse register(RegisterRequest request) {
+        passwordScreening.require("password", request.password(), request.email(), request.displayName());
         String passwordHash = passwordEncoder.encode(request.password());
         UserResponse user = userService.createUser(
                 new NewUser(request.email(), passwordHash, request.displayName(), request.phone()));
@@ -168,6 +172,7 @@ public class AuthService {
             throw new FieldValidationException("newPassword", "Choose a password that is different from your current one.");
         }
 
+        passwordScreening.require("newPassword", request.newPassword(), user.email(), user.displayName());
         userService.replacePassword(userId, passwordEncoder.encode(request.newPassword()));
         int ended = refreshTokens.revokeAll(userId, RevocationReason.PASSWORD_CHANGED);
         log.info("User {} changed their password ({} session(s) ended)", userId, ended);
