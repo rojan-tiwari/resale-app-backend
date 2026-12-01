@@ -128,6 +128,12 @@ public class ListingService {
         return responses.detail(listing, viewer);
     }
 
+    /** Archives every listing of a seller and empties their descriptions (when the seller's account is deleted). Returns how many there were. */
+    @Transactional
+    public int archiveAndBlankAllOf(UUID sellerId) {
+        return repository.archiveAndBlankAllOf(sellerId);
+    }
+
     /**
      * Moves a listing to another status after checking the move against the state machine for this caller.
      *

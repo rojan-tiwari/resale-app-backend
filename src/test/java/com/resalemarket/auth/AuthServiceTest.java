@@ -11,9 +11,15 @@ import static org.mockito.Mockito.when;
 import com.resalemarket.auth.dto.ChangePasswordRequest;
 import com.resalemarket.auth.dto.LoginRequest;
 import com.resalemarket.auth.dto.RegisterRequest;
+import com.resalemarket.auth.dto.TwoStepLoginRequest;
 import com.resalemarket.auth.entity.RevocationReason;
 import com.resalemarket.common.exception.FieldValidationException;
+import com.resalemarket.auth.twostep.TwoStepChallenges;
+import com.resalemarket.auth.twostep.TwoStepRateLimits;
+import com.resalemarket.auth.twostep.TwoStepService;
+import com.resalemarket.common.config.LegalProperties;
 import com.resalemarket.common.exception.ForbiddenException;
+import com.resalemarket.common.exception.InvalidTokenException;
 import com.resalemarket.common.exception.UnauthorizedException;
 import com.resalemarket.user.UserService;
 import com.resalemarket.user.dto.NewUser;
@@ -59,7 +65,19 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenService refreshTokens;
 
+    @Mock
+    private TwoStepService twoStep;
+
+    @Mock
+    private TwoStepChallenges twoStepChallenges;
+
+    @Mock
+    private TwoStepRateLimits twoStepRateLimits;
+
     private AuthService service;
+
+    /** What the screening is told a password is: not breached unless a test says so. */
+    private volatile boolean breached;
 
     private final UserResponse user = new UserResponse(
             USER_ID, "sita@example.com", "Sita", null, false, null, null, null, null, Instant.now(), List.of("ROLE_USER"));
@@ -74,7 +92,11 @@ class AuthServiceTest {
                 3,
                 Duration.ofMinutes(20),
                 new AuthProperties.RateLimits(null, null, null, null, null, null));
-        service = new AuthService(userService, passwordEncoder, authenticationManager, accessTokens, refreshTokens, properties);
+        service = new AuthService(
+                userService, passwordEncoder, authenticationManager, accessTokens, refreshTokens, properties,
+                new PasswordScreening(password -> breached),
+                twoStep, twoStepChallenges, twoStepRateLimits,
+                new LegalProperties("ResaleMarket", "", "2026-12-01"));
     }
 
     private Authentication authenticated() {
@@ -89,7 +111,7 @@ class AuthServiceTest {
         when(userService.createUser(any(NewUser.class))).thenReturn(user);
 
         UserResponse result =
-                service.register(new RegisterRequest("sita@example.com", "correct horse", "Sita", "9812345678"));
+                service.register(new RegisterRequest("sita@example.com", "correct horse", "Sita", "9812345678", true));
 
         ArgumentCaptor<NewUser> handedOn = ArgumentCaptor.forClass(NewUser.class);
         verify(userService).createUser(handedOn.capture());
@@ -97,8 +119,14 @@ class AuthServiceTest {
         assertThat(handedOn.getValue().email()).isEqualTo("sita@example.com");
         assertThat(handedOn.getValue().displayName()).isEqualTo("Sita");
         assertThat(handedOn.getValue().phone()).isEqualTo("9812345678");
+        assertThat(handedOn.getValue().acceptedTermsVersion()).as("the version of the terms the person agreed to").isEqualTo("2026-12-01");
         assertThat(handedOn.getValue().toString()).doesNotContain("hashed", "correct horse");
         assertThat(result).isSameAs(user);
+    }
+
+    private static AuthSession signedIn(LoginResult result) {
+        assertThat(result).isInstanceOf(LoginResult.SignedIn.class);
+        return ((LoginResult.SignedIn) result).session();
     }
 
     // --- login ------------------------------------------------------------------------------------------------------
@@ -110,7 +138,7 @@ class AuthServiceTest {
         when(refreshTokens.start(USER_ID, CLIENT)).thenReturn("refresh-token");
         when(accessTokens.issue(user)).thenReturn(new AccessTokenService.AccessToken("access-token", 900));
 
-        AuthSession session = service.login(new LoginRequest("sita@example.com", "correct horse"), CLIENT);
+        AuthSession session = signedIn(service.login(new LoginRequest("sita@example.com", "correct horse"), CLIENT));
 
         ArgumentCaptor<Authentication> attempt = ArgumentCaptor.forClass(Authentication.class);
         verify(authenticationManager).authenticate(attempt.capture());
@@ -124,6 +152,91 @@ class AuthServiceTest {
         assertThat(session.response().expiresIn()).isEqualTo(900);
         assertThat(session.response().user()).isSameAs(user);
         assertThat(session.toString()).doesNotContain("refresh-token", "access-token");
+    }
+
+    @Test
+    void anAccountWithTwoStepGetsAChallengeAfterThePasswordAndNoSessionYet() {
+        when(authenticationManager.authenticate(any())).thenReturn(authenticated());
+        when(userService.findActiveByEmail("sita@example.com")).thenReturn(Optional.of(user));
+        when(twoStep.isEnabled(USER_ID)).thenReturn(true);
+        when(twoStepChallenges.issue(USER_ID)).thenReturn("the-challenge");
+        when(twoStepChallenges.ttlSeconds()).thenReturn(300L);
+
+        LoginResult result = service.login(new LoginRequest("sita@example.com", "correct horse"), CLIENT);
+
+        assertThat(result).isEqualTo(new LoginResult.SecondStepRequired("the-challenge", 300));
+        assertThat(result.toString()).doesNotContain("the-challenge");
+        // No session, no token, and the wrong-password count is not cleared by a password step that is only half of the sign-in.
+        verifyNoInteractions(refreshTokens, accessTokens);
+        verify(userService, never()).recordSuccessfulLogin(any());
+    }
+
+    // --- the second step ----------------------------------------------------------------------------------------------
+
+    private static final TwoStepLoginRequest SECOND_STEP = new TwoStepLoginRequest("the-challenge", "123456");
+
+    @Test
+    void aRightCodeStartsTheSessionLikeANormalLogin() {
+        when(twoStepChallenges.verify("the-challenge")).thenReturn(Optional.of(USER_ID));
+        when(userService.findActiveById(USER_ID)).thenReturn(Optional.of(user));
+        when(twoStep.verifyForSignIn(USER_ID, "123456")).thenReturn(true);
+        when(refreshTokens.start(USER_ID, CLIENT)).thenReturn("refresh-token");
+        when(accessTokens.issue(user)).thenReturn(new AccessTokenService.AccessToken("access-token", 900));
+
+        AuthSession session = service.completeTwoStep(SECOND_STEP, CLIENT);
+
+        assertThat(session.refreshToken()).isEqualTo("refresh-token");
+        assertThat(session.response().accessToken()).isEqualTo("access-token");
+        verify(twoStepRateLimits).verify(USER_ID);
+        verify(userService).recordSuccessfulLogin(USER_ID);
+    }
+
+    @Test
+    void aWrongCodeIsAFieldErrorThatCountsLikeAWrongPassword() {
+        when(twoStepChallenges.verify("the-challenge")).thenReturn(Optional.of(USER_ID));
+        when(userService.findActiveById(USER_ID)).thenReturn(Optional.of(user));
+        when(twoStep.verifyForSignIn(USER_ID, "123456")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.completeTwoStep(SECOND_STEP, CLIENT))
+                .isInstanceOf(FieldValidationException.class)
+                .satisfies(ex -> assertThat(((FieldValidationException) ex).getViolations().get(0).field()).isEqualTo("code"));
+
+        verify(userService).recordFailedLogin("sita@example.com", 3, Duration.ofMinutes(20));
+        verifyNoInteractions(refreshTokens, accessTokens);
+        verify(userService, never()).recordSuccessfulLogin(any());
+    }
+
+    @Test
+    void aForgedOrExpiredChallengeSendsThePersonBackToThePassword() {
+        when(twoStepChallenges.verify("the-challenge")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.completeTwoStep(SECOND_STEP, CLIENT))
+                .isInstanceOf(InvalidTokenException.class)
+                .hasMessage(AuthService.CHALLENGE_EXPIRED);
+
+        verifyNoInteractions(twoStepRateLimits, refreshTokens);
+        verify(twoStep, never()).verifyForSignIn(any(), any());
+    }
+
+    @Test
+    void aLockedAccountDoesNotEvenTryTheCode() {
+        when(twoStepChallenges.verify("the-challenge")).thenReturn(Optional.of(USER_ID));
+        when(userService.findActiveById(USER_ID)).thenReturn(Optional.of(user));
+        when(userService.isLockedOut(USER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.completeTwoStep(SECOND_STEP, CLIENT)).isInstanceOf(ForbiddenException.class);
+
+        verify(twoStep, never()).verifyForSignIn(any(), any());
+    }
+
+    @Test
+    void anAccountSuspendedSinceThePasswordStepIsTurnedAway() {
+        when(twoStepChallenges.verify("the-challenge")).thenReturn(Optional.of(USER_ID));
+        when(userService.findActiveById(USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.completeTwoStep(SECOND_STEP, CLIENT)).isInstanceOf(UnauthorizedException.class);
+
+        verify(twoStep, never()).verifyForSignIn(any(), any());
     }
 
     @Test
@@ -309,6 +422,43 @@ class AuthServiceTest {
         service.logout(" ");
 
         verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void aPasswordThatContainsTheAddressOrTheNameIsRefusedBeforeAnythingIsHashedOrStored() {
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "sita-loves-her-garden", "Sita", null, true)))
+                .isInstanceOf(FieldValidationException.class)
+                .satisfies(ex -> assertThat(((FieldValidationException) ex).getViolations().get(0).field()).isEqualTo("password"));
+
+        verifyNoInteractions(passwordEncoder);
+        verify(userService, never()).createUser(any());
+    }
+
+    @Test
+    void aPasswordFromAPublishedBreachIsRefusedOnRegistration() {
+        breached = true;
+
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "my tea garden is far away", "Sita", null, true)))
+                .isInstanceOf(FieldValidationException.class)
+                .hasMessage("One or more fields are invalid.");
+
+        verify(userService, never()).createUser(any());
+    }
+
+    @Test
+    void aNewPasswordFromABreachOrWithTheMembersNameIsRefusedAndNothingChanges() {
+        when(userService.getActiveAccount(USER_ID)).thenReturn(user);
+        when(authenticationManager.authenticate(any())).thenReturn(authenticated());
+        breached = true;
+
+        assertThatThrownBy(() -> service.changePassword(USER_ID, new ChangePasswordRequest("correct horse", "my tea garden is far away")))
+                .isInstanceOf(FieldValidationException.class);
+        breached = false;
+        assertThatThrownBy(() -> service.changePassword(USER_ID, new ChangePasswordRequest("correct horse", "sita and her tea garden")))
+                .isInstanceOf(FieldValidationException.class);
+
+        verify(userService, never()).replacePassword(any(), any());
+        verify(refreshTokens, never()).revokeAll(any(), any());
     }
 
     // --- change password --------------------------------------------------------------------------------------------

@@ -33,9 +33,11 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository repository;
     private final AuthProperties properties;
+    private final SessionProperties session;
     private final Clock clock;
 
-    public RefreshTokenService(RefreshTokenRepository repository, AuthProperties properties, Clock clock) {
+    public RefreshTokenService(RefreshTokenRepository repository, AuthProperties properties, SessionProperties session, Clock clock) {
+        this.session = session;
         this.repository = repository;
         this.properties = properties;
         this.clock = clock;
@@ -60,7 +62,8 @@ public class RefreshTokenService {
     /** Starts a new session (a new token family) for a login and returns the token to hand to the browser. */
     @Transactional
     public String start(UUID userId, ClientInfo client) {
-        return save(userId, UUID.randomUUID(), client, clock.instant()).rawToken();
+        Instant now = clock.instant();
+        return save(userId, UUID.randomUUID(), now, client, now).rawToken();
     }
 
     /**
@@ -85,7 +88,7 @@ public class RefreshTokenService {
             return Optional.empty();
         }
 
-        Saved successor = save(current.getUserId(), current.getFamilyId(), client, now);
+        Saved successor = save(current.getUserId(), current.getFamilyId(), current.getFamilyStartedAt(), client, now);
         current.rotate(now, successor.token().getId());
         return Optional.of(new Rotation(current.getUserId(), successor.rawToken()));
     }
@@ -114,6 +117,12 @@ public class RefreshTokenService {
         return repository.revokeActiveForUser(userId, clock.instant(), reason);
     }
 
+    /** Erases the sessions of a person for good, with the address and browser each one remembers (when an account is deleted). */
+    @Transactional
+    public int deleteAll(UUID userId) {
+        return repository.deleteAllForUser(userId);
+    }
+
     /** Housekeeping: deletes the tokens that expired before {@code before} (the sessions they belonged to ended on their own). */
     @Transactional
     public int deleteExpiredBefore(Instant before) {
@@ -135,14 +144,22 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
-    private Saved save(UUID userId, UUID familyId, ClientInfo client, Instant now) {
+    /**
+     * A token lasts {@code refresh-token-ttl} from now, but never beyond the absolute end of its session (the sign-in plus {@code session.max-age}).
+     * A rotation only happens while the current token is unexpired, and every token of the session is capped the same way, so the cap is always
+     * still ahead of {@code now} here and the new token is valid for a moment at least.
+     */
+    private Saved save(UUID userId, UUID familyId, Instant familyStartedAt, ClientInfo client, Instant now) {
         String rawToken = newRawToken();
+        Instant sliding = now.plus(properties.refreshTokenTtl());
+        Instant absolute = familyStartedAt.plus(session.maxAge());
         RefreshToken token = repository.saveAndFlush(RefreshToken.issue(
                 userId,
                 familyId,
+                familyStartedAt,
                 hash(rawToken),
                 now,
-                now.plus(properties.refreshTokenTtl()),
+                sliding.isBefore(absolute) ? sliding : absolute,
                 client.ipAddress(),
                 client.userAgent()));
         return new Saved(token, rawToken);

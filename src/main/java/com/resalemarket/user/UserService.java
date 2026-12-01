@@ -1,6 +1,7 @@
 package com.resalemarket.user;
 
 import com.resalemarket.common.exception.BusinessRuleException;
+import com.resalemarket.common.exception.ForbiddenException;
 import com.resalemarket.common.exception.ConflictException;
 import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.common.exception.ResourceNotFoundException;
@@ -80,7 +81,11 @@ public class UserService {
 
         // Flushing makes two things happen inside this call: the database-generated timestamps are read back for the
         // response, and a concurrent registration of the same e-mail fails on uq_users_email (HTTP 409) right here.
-        User user = userRepository.saveAndFlush(User.register(email, newUser.passwordHash(), role));
+        User registered = User.register(email, newUser.passwordHash(), role);
+        if (newUser.acceptedTermsVersion() != null) {
+            registered.acceptTerms(clock.instant(), newUser.acceptedTermsVersion());
+        }
+        User user = userRepository.saveAndFlush(registered);
         UserProfile profile = profileRepository.saveAndFlush(
                 UserProfile.create(user, newUser.displayName(), NepalPhone.normalise(newUser.phone())));
         return mapper.toResponse(user, profile);
@@ -190,6 +195,35 @@ public class UserService {
         List<UUID> inGoodStanding = userRepository.findAllById(ids).stream().filter(UserService::isActive).map(User::getId).toList();
         return profileRepository.findAllById(inGoodStanding).stream()
                 .collect(Collectors.toMap(UserProfile::getId, UserProfile::getDisplayName));
+    }
+
+    /**
+     * Closes an account at its owner's request: status {@code DELETED}, the e-mail address replaced by a placeholder, the password by a hash
+     * nobody knows, and the name, phone number, text and place of the profile cleared. What other modules keep about the person is theirs to
+     * remove (see {@code AccountService}).
+     *
+     * @throws BusinessRuleException if the account is an administrator's (the role must be removed first)
+     */
+    @Transactional
+    public void close(UUID userId, String unusableHash) {
+        User user = userRepository.findWithLockById(userId).orElseThrow(() -> new ResourceNotFoundException("User", userId));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw sessionEnded();
+        }
+        if (user.hasRole(Role.ADMIN)) {
+            throw new BusinessRuleException("An administrator's account cannot be deleted. Another administrator must remove your administrator role first.");
+        }
+        user.close("deleted-" + userId + "@deleted.invalid", unusableHash);
+        userRepository.saveAndFlush(user);
+        UserProfile profile = profileRepository.findById(userId).orElseThrow(() -> missingProfile(userId));
+        profile.update("Deleted member", null, false, null, null, null, null);
+        profileRepository.saveAndFlush(profile);
+        log.info("User {} closed their account", userId);
+    }
+
+    /** Whether wrong passwords (or codes) have locked the account for the moment. */
+    public boolean isLockedOut(UUID userId) {
+        return userRepository.findById(userId).map(user -> user.isLockedAt(clock.instant())).orElse(false);
     }
 
     /** Whether the account exists and may sign in (not suspended or deleted): one row, no profile, for callers that only need to know. */
@@ -334,6 +368,70 @@ public class UserService {
         userRepository.saveAndFlush(user);
         log.info("User {} reactivated by administrator {}", targetId, actorId);
         return toAdminView(user);
+    }
+
+    /**
+     * Makes an active member an administrator. Takes effect in the person's token at their next renewal (at most 15 minutes), but the
+     * administration area itself already lets them in, because it reads the role afresh ({@link #isAdministrator}).
+     *
+     * @throws ResourceNotFoundException if there is no such account
+     * @throws BusinessRuleException     if the account is suspended or deleted
+     * @throws ConflictException         if it is an administrator already
+     */
+    @Transactional
+    public AdminUserView grantAdministrator(UUID actorId, UUID targetId) {
+        User user = userRepository.findWithLockById(targetId).orElseThrow(() -> new ResourceNotFoundException("User", targetId));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessRuleException("Only an active account can become an administrator.");
+        }
+        if (user.hasRole(Role.ADMIN)) {
+            throw new ConflictException("This account is an administrator already.");
+        }
+        user.grantRole(requireRole(Role.ADMIN));
+        userRepository.saveAndFlush(user);
+        log.info("User {} made an administrator by administrator {}", targetId, actorId);
+        return toAdminView(user);
+    }
+
+    /**
+     * Takes the administrator role from another administrator. Their next request to the administration area is refused at once.
+     *
+     * <p>You cannot remove your own role, so the last administrator can never be removed. Two administrators removing each other at the
+     * same moment must not both succeed, so both accounts are locked, in the order of their ids, and the caller is checked again once
+     * the lock is held: the second one finds that they are no longer an administrator.
+     *
+     * @throws BusinessRuleException     if it is the caller's own account
+     * @throws ForbiddenException        if the caller lost the role while this request was waiting
+     * @throws ResourceNotFoundException if there is no such account
+     * @throws ConflictException         if the account is not an administrator
+     */
+    @Transactional
+    public AdminUserView revokeAdministrator(UUID actorId, UUID targetId) {
+        if (actorId.equals(targetId)) {
+            throw new BusinessRuleException("You cannot remove your own administrator role. Ask another administrator to do it.");
+        }
+        UUID first = actorId.compareTo(targetId) < 0 ? actorId : targetId;
+        UUID second = first.equals(actorId) ? targetId : actorId;
+        Optional<User> lockedFirst = userRepository.findWithLockById(first);
+        Optional<User> lockedSecond = userRepository.findWithLockById(second);
+        Optional<User> actor = first.equals(actorId) ? lockedFirst : lockedSecond;
+        Optional<User> target = first.equals(actorId) ? lockedSecond : lockedFirst;
+        if (actor.isEmpty() || actor.get().getStatus() != UserStatus.ACTIVE || !actor.get().hasRole(Role.ADMIN)) {
+            throw new ForbiddenException("You are no longer an administrator.");
+        }
+        User user = target.orElseThrow(() -> new ResourceNotFoundException("User", targetId));
+        if (!user.hasRole(Role.ADMIN)) {
+            throw new ConflictException("This account is not an administrator.");
+        }
+        user.revokeRole(Role.ADMIN);
+        userRepository.saveAndFlush(user);
+        log.info("Administrator role of user {} removed by administrator {}", targetId, actorId);
+        return toAdminView(user);
+    }
+
+    /** Whether the account is active and holds the administrator role <em>now</em>, whatever its access token says. */
+    public boolean isAdministrator(UUID userId) {
+        return userRepository.existsActiveWithRole(userId, Role.ADMIN);
     }
 
     private AdminUserView toAdminView(User user) {

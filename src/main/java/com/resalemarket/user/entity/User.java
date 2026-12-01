@@ -68,6 +68,13 @@ public class User {
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
+    /** When the person agreed to the terms on the sign-up form, and which version; both empty if they did not (see V16). */
+    @Column(name = "terms_accepted_at")
+    private Instant termsAcceptedAt;
+
+    @Column(name = "terms_version", length = 20)
+    private String termsVersion;
+
     /** Set by the database ({@code DEFAULT now()}) and read back after the insert. */
     @Generated(event = EventType.INSERT)
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
@@ -98,6 +105,27 @@ public class User {
         return user;
     }
 
+    public void acceptTerms(Instant now, String version) {
+        termsAcceptedAt = now;
+        termsVersion = version;
+    }
+
+    /**
+     * The account is closed at its owner's request: it can never sign in again, and what identifies the person is replaced. The e-mail address
+     * becomes a unique placeholder (so the real address can be used for a new account) and the password hash one that nobody knows.
+     */
+    public void close(String anonymisedEmail, String unusableHash) {
+        status = UserStatus.DELETED;
+        email = anonymisedEmail;
+        passwordHash = unusableHash;
+        failedLoginAttempts = 0;
+        lockedUntil = null;
+        suspendedAt = null;
+        suspensionReason = null;
+        termsAcceptedAt = null;
+        termsVersion = null;
+    }
+
     /** The one canonical spelling of an e-mail address: trimmed and lower-case, so lookups are case-insensitive. */
     public static String normaliseEmail(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
@@ -125,6 +153,20 @@ public class User {
         lockedUntil = now.plus(lockout);
         failedLoginAttempts = 0;
         return true;
+    }
+
+    public boolean hasRole(String roleName) {
+        return roles.stream().anyMatch(role -> role.getName().equals(roleName));
+    }
+
+    /** Adds a role. The caller has checked who may be given it. */
+    public void grantRole(Role role) {
+        roles.add(role);
+    }
+
+    /** Takes a role away. The caller has checked who may lose it. */
+    public void revokeRole(String roleName) {
+        roles.removeIf(role -> role.getName().equals(roleName));
     }
 
     /** An administrator suspends the account. The caller has checked who may be suspended and that it is active. */

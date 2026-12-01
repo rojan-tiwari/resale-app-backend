@@ -152,6 +152,11 @@ app:
     # without it). Generate one with `openssl rand -hex 48`; `make setup` puts one in .env.
     secret: ${JWT_SECRET}
     access-token-ttl: 15m
+  legal:
+    # Named on the terms and privacy pages and recorded with every new account. contact-email is required in production.
+    operator-name: ${LEGAL_OPERATOR_NAME:ResaleMarket}
+    contact-email: ${LEGAL_CONTACT_EMAIL:}
+    terms-version: ${LEGAL_TERMS_VERSION:2026-12-01}
   auth:
     refresh-token-ttl: 14d       # sliding: every refresh starts a new period
     refresh-reuse-grace: 10s     # a just-rotated token presented again within this time is a tab race, not theft
@@ -159,7 +164,19 @@ app:
       secure: true               # HTTPS only; the dev profile turns this off for http://localhost
       same-site: Strict
     password-reset-ttl: 1h       # how long the link in a password-reset e-mail works (it also works only once)
+    session:
+      max-age: 90d               # no sign-in lasts longer than this, however often it is renewed; after it the person signs in again
     max-failed-logins: 5         # this many wrong passwords in a row lock the account ...
     lockout-duration: 15m        # ... for this long (resetting the password lifts the lock at once)
+    two-step:
+      # Authenticator-app sign-in (TOTP). The key encrypts the secrets: `openssl rand -base64 32`. Empty = derived from JWT_SECRET (development only;
+      # production requires it, see application-prod.yml). require-for-admins: administrators must turn it on before the administration area opens.
+      encryption-key: ${TWO_STEP_ENCRYPTION_KEY:}
+      require-for-admins: ${REQUIRE_ADMIN_TWO_STEP:false}
+    password:
+      # New passwords are always checked against the local rules (12+ characters, no common password or pattern). This adds a look-up
+      # in the published breach lists (Have I Been Pwned, k-anonymity: only 5 characters of a SHA-1 hash leave the server). It needs an
+      # outgoing HTTPS connection and fails open when the service cannot be reached.
+      breach-check: ${PASSWORD_BREACH_CHECK:false}
     # Rate limits of the public auth endpoints are `app.auth.rate-limits.<rule>.attempts` / `.window`, rules: login, register,
     # forgot-password-by-ip, forgot-password-by-email, reset-password, change-password. The defaults are in AuthProperties.

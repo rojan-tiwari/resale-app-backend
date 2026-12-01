@@ -22,9 +22,10 @@ public record AdminUserResponse(
         @Schema(description = "When it was suspended (UTC); only for a suspended account", nullable = true) Instant suspendedAt,
         @Schema(description = "Why it was suspended; only for a suspended account", nullable = true) String suspensionReason,
         @Schema(description = "Listings the public can see now") long liveListings,
-        @Schema(description = "All listings, whatever their status") long totalListings) {
+        @Schema(description = "All listings, whatever their status") long totalListings,
+        @Schema(description = "Whether the account signs in with a code from an authenticator app") boolean twoStepEnabled) {
 
-    public static AdminUserResponse of(AdminUserView user, SellerListingCounts counts) {
+    public static AdminUserResponse of(AdminUserView user, SellerListingCounts counts, boolean twoStepEnabled) {
         return new AdminUserResponse(
                 user.id(),
                 user.email(),
@@ -38,6 +39,7 @@ public record AdminUserResponse(
                 user.suspendedAt(),
                 user.suspensionReason(),
                 counts.live(),
-                counts.total());
+                counts.total(),
+                twoStepEnabled);
     }
 }

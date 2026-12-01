@@ -158,9 +158,19 @@ class AuthApiIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field").value(hasItems("email", "password", "displayName", "phone")))
-                .andExpect(jsonPath("$.errors[?(@.field == 'password')].message").value(hasItems("must be at least 8 characters")));
+                .andExpect(jsonPath("$.errors[?(@.field == 'password')].message").value(hasItems("must be at least 12 characters")));
 
         assertThat(countUsers("not-an-email")).isZero();
+    }
+
+    @Test
+    void aPasswordBuiltFromTheMembersOwnAddressOrNameIsRefusedAndNoAccountIsCreated() throws Exception {
+        register("sita.sharma@" + DOMAIN, "sita.sharma-forever-2026", "Sita Sharma", null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[?(@.field == 'password')].message").value(hasItems("must not contain your name or e-mail address")));
+
+        assertThat(countUsers("sita.sharma@" + DOMAIN)).isZero();
     }
 
     @Test
@@ -173,12 +183,12 @@ class AuthApiIntegrationTest {
 
     @Test
     void aPasswordBeyondBcryptsByteLimitIsAValidationErrorNotAServerError() throws Exception {
-        register("long@" + DOMAIN, "क".repeat(25), "Long Password", null)
+        register("long@" + DOMAIN, "नेपालकोराजधानीकाठमाडौंहोम", "Long Password", null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[*].field").value(hasItems("password")));
 
-        register("nepali@" + DOMAIN, "क".repeat(24), "Nepali Password", null).andExpect(status().isCreated());
+        register("nepali@" + DOMAIN, "नेपालकोराजधानीकाठमाडौंहो", "Nepali Password", null).andExpect(status().isCreated());
     }
 
     @Test
@@ -218,6 +228,7 @@ class AuthApiIntegrationTest {
         body.put("email", email);
         body.put("password", password);
         body.put("displayName", displayName);
+        body.put("acceptTerms", true);
         if (phone != null) {
             body.put("phone", phone);
         }

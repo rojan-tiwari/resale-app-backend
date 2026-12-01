@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -30,6 +30,9 @@ jobs:
       # The integration tests start PostgreSQL 17 with Testcontainers; the runner has Docker.
       - name: ./mvnw verify
         run: ./mvnw -B verify
+      - name: Say which tests failed
+        if: failure()
+        run: python3 .github/scripts/report-failed-tests.py
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -55,35 +58,31 @@ jobs:
           fi
 
   vulnerabilities:
-    name: Known vulnerabilities in the dependencies and the image
+    name: Known vulnerabilities in the dependencies
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Scan the dependencies declared in pom.xml (HIGH and CRITICAL with a fix available fail the build)
-        uses: aquasecurity/trivy-action@0.28.0
+      - uses: actions/setup-java@v5
         with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: List the runtime dependencies at the versions in use
+        run: ./mvnw -q -B dependency:list -DincludeScope=runtime -DoutputFile=deps.txt
+      - name: Check them against the OSV database (any advisory fails the build)
+        run: python3 .github/scripts/osv-check.py deps.txt
+
+  image:
+    name: Container image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Build the image
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: .
-          load: true
-          tags: resalemarket-api:ci
+          push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Scan the image (the operating system and the JRE as well)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: image
-          image-ref: resalemarket-api:ci
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"

@@ -60,6 +60,14 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     Page<Listing> findBySellerIdAndStatusIn(UUID sellerId, Collection<ListingStatus> statuses, Pageable pageable);
 
     /**
+     * Takes every listing of a seller off for good: archived, and the description (which people fill with phone numbers and addresses) emptied.
+     * The title stays, because the conversations about the listing are still shown to the other person with it.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Listing l set l.status = com.resalemarket.listing.entity.ListingStatus.ARCHIVED, l.description = '', l.locality = null where l.sellerId = :sellerId")
+    int archiveAndBlankAllOf(@Param("sellerId") UUID sellerId);
+
+    /**
      * Counts one view. An atomic statement (not "load, add one, save"), so views that arrive together are all counted and the
      * listing's version, and with it a seller's edit in progress, is left alone.
      */

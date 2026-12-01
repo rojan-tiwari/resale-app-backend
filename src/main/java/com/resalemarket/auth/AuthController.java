@@ -3,6 +3,8 @@ package com.resalemarket.auth;
 import com.resalemarket.auth.dto.AuthResponse;
 import com.resalemarket.auth.dto.LoginRequest;
 import com.resalemarket.auth.dto.RegisterRequest;
+import com.resalemarket.auth.dto.TwoStepChallengeResponse;
+import com.resalemarket.auth.dto.TwoStepLoginRequest;
 import com.resalemarket.common.config.OpenApiConfig;
 import com.resalemarket.user.dto.UserResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -66,16 +68,38 @@ public class AuthController {
     @Operation(
             summary = "Sign in",
             description = "Public. Returns a short-lived access token (send it as `Authorization: Bearer <token>`) and the account. "
-                    + "A long-lived refresh token is set as an HttpOnly cookie and is never part of the body.")
-    @ApiResponse(responseCode = "200", description = "Signed in")
+                    + "A long-lived refresh token is set as an HttpOnly cookie and is never part of the body. "
+                    + "An account with two-step sign-in gets no session here: the answer is `{twoStepRequired: true, challenge, expiresIn}` "
+                    + "and the session starts at `POST /auth/login/two-step` with a code.")
+    @ApiResponse(responseCode = "200", description = "Signed in, or (with `twoStepRequired`) a code is needed")
     @ApiResponse(responseCode = "400", description = "Email or password missing (VALIDATION_FAILED)")
     @ApiResponse(responseCode = "401", description = "Unknown email or wrong password; the answer is the same for both (UNAUTHORIZED)")
     @ApiResponse(responseCode = "403", description = "The password is right but the account is suspended or locked (FORBIDDEN)")
     @ApiResponse(responseCode = "429", description = "Too many sign-in attempts from this address recently (TOO_MANY_REQUESTS, with `Retry-After`)")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         ClientInfo client = clientOf(http);
         rateLimits.login(client);
-        return respond(authService.login(request, client));
+        return switch (authService.login(request, client)) {
+            case LoginResult.SignedIn signedIn -> respond(signedIn.session());
+            case LoginResult.SecondStepRequired second -> ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(new TwoStepChallengeResponse(true, second.challenge(), second.expiresInSeconds()));
+        };
+    }
+
+    @PostMapping("/login/two-step")
+    @Operation(
+            summary = "Sign in, second step",
+            description = "Public. The `challenge` from the login answer and a code: six digits from the authenticator app, or an unused recovery code. "
+                    + "Starts the session like a normal login. A wrong code counts towards the same lock-out as a wrong password.")
+    @ApiResponse(responseCode = "200", description = "Signed in")
+    @ApiResponse(responseCode = "400", description = "A wrong code (VALIDATION_FAILED, field `code`), or a challenge that is forged or older than a few minutes (INVALID_TOKEN)")
+    @ApiResponse(responseCode = "403", description = "The account is locked or suspended (FORBIDDEN)")
+    @ApiResponse(responseCode = "429", description = "Too many attempts (TOO_MANY_REQUESTS, with `Retry-After`)")
+    public ResponseEntity<AuthResponse> loginTwoStep(@Valid @RequestBody TwoStepLoginRequest request, HttpServletRequest http) {
+        ClientInfo client = clientOf(http);
+        rateLimits.login(client);
+        return respond(authService.completeTwoStep(request, client));
     }
 
     @PostMapping("/refresh")

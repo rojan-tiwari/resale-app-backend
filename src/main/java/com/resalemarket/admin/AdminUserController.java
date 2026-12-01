@@ -87,6 +87,43 @@ public class AdminUserController {
         return ResponseEntity.ok().cacheControl(NO_STORE).body(users.reactivate(actor(authentication), id));
     }
 
+    @PostMapping("/{id}/grant-admin")
+    @Operation(
+            summary = "Make an account an administrator",
+            description = "The account must be active. The person gets the role in their access token at its next renewal (within 15 minutes), but "
+                    + "the administration area lets them in at once. Recorded on the audit trail.")
+    @ApiResponse(responseCode = "404", description = "No such account (NOT_FOUND)")
+    @ApiResponse(responseCode = "409", description = "Already an administrator (CONFLICT)")
+    @ApiResponse(responseCode = "422", description = "The account is suspended or deleted (BUSINESS_RULE_VIOLATION)")
+    public ResponseEntity<AdminUserResponse> grantAdmin(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(NO_STORE).body(users.grantAdministrator(actor(authentication), id));
+    }
+
+    @PostMapping("/{id}/revoke-admin")
+    @Operation(
+            summary = "Take the administrator role from another administrator",
+            description = "Takes effect on their very next request to the administration area. You cannot remove your own role, so the last "
+                    + "administrator can never be removed. Recorded on the audit trail.")
+    @ApiResponse(responseCode = "403", description = "The caller is not an administrator, or lost the role while the request was waiting (FORBIDDEN)")
+    @ApiResponse(responseCode = "404", description = "No such account (NOT_FOUND)")
+    @ApiResponse(responseCode = "409", description = "Not an administrator (CONFLICT)")
+    @ApiResponse(responseCode = "422", description = "Your own account (BUSINESS_RULE_VIOLATION)")
+    public ResponseEntity<AdminUserResponse> revokeAdmin(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(NO_STORE).body(users.revokeAdministrator(actor(authentication), id));
+    }
+
+    @PostMapping("/{id}/reset-two-step")
+    @Operation(
+            summary = "Remove an account's two-step sign-in",
+            description = "For a person who lost both their phone and their recovery codes: they sign in with the password alone and can set it up again. "
+                    + "Not for your own account. Recorded on the audit trail.")
+    @ApiResponse(responseCode = "404", description = "No such account (NOT_FOUND)")
+    @ApiResponse(responseCode = "409", description = "The account does not use two-step sign-in (CONFLICT)")
+    @ApiResponse(responseCode = "422", description = "Your own account (BUSINESS_RULE_VIOLATION)")
+    public ResponseEntity<AdminUserResponse> resetTwoStep(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(NO_STORE).body(users.resetTwoStep(actor(authentication), id));
+    }
+
     /** Deny-by-default security guarantees a verified administrator's token here; its subject is the administrator's id. */
     private static UUID actor(Authentication authentication) {
         return UUID.fromString(authentication.getName());

@@ -276,6 +276,18 @@ public class ListingImageService {
         });
     }
 
+    /**
+     * Removes every photo of every listing of a seller, rows and files (when their account is deleted). The files go once the transaction has
+     * committed, so a failure leaves the rows and the files as they were.
+     */
+    @Transactional
+    public int eraseAllPhotosOf(UUID sellerId) {
+        List<String> keys = imageRepository.findStorageKeysBySeller(sellerId);
+        int removed = imageRepository.deleteAllOfSeller(sellerId);
+        keys.forEach(key -> removeFileAfterCommit(key, null));
+        return removed;
+    }
+
     private void removeFileAfterCommit(String key, UUID imageId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override

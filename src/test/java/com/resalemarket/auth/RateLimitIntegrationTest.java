@@ -139,6 +139,7 @@ class RateLimitIntegrationTest {
         body.put("email", email);
         body.put("password", PASSWORD);
         body.put("displayName", "Rate Limit");
+        body.put("acceptTerms", true);
         return mockMvc.perform(post("/api/v1/auth/register").with(from(ip))
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
     }

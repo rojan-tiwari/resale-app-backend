@@ -35,6 +35,7 @@ public class PasswordResetService {
     private final EmailSender emailSender;
     private final FrontendProperties frontend;
     private final AuthProperties properties;
+    private final PasswordScreening passwordScreening;
 
     public PasswordResetService(
             UserService userService,
@@ -43,7 +44,8 @@ public class PasswordResetService {
             PasswordEncoder passwordEncoder,
             EmailSender emailSender,
             FrontendProperties frontend,
-            AuthProperties properties) {
+            AuthProperties properties,
+            PasswordScreening passwordScreening) {
         this.userService = userService;
         this.tokens = tokens;
         this.refreshTokens = refreshTokens;
@@ -51,6 +53,7 @@ public class PasswordResetService {
         this.emailSender = emailSender;
         this.frontend = frontend;
         this.properties = properties;
+        this.passwordScreening = passwordScreening;
     }
 
     /**
@@ -79,10 +82,9 @@ public class PasswordResetService {
     @Transactional
     public void reset(String rawToken, String newPassword) {
         UUID userId = tokens.consume(rawToken);
-        if (userService.findActiveById(userId).isEmpty()) {
-            // Suspended or deleted since the link was sent: as good as an unknown link.
-            throw PasswordResetTokens.invalid();
-        }
+        UserResponse user = userService.findActiveById(userId).orElseThrow(PasswordResetTokens::invalid);   // suspended or deleted since the link was sent: as good as an unknown link
+        // A password that is refused rolls the transaction back, so the link still works for the next try.
+        passwordScreening.require("newPassword", newPassword, user.email(), user.displayName());
         userService.replacePassword(userId, passwordEncoder.encode(newPassword));
         int ended = refreshTokens.revokeAll(userId, RevocationReason.PASSWORD_CHANGED);
         log.info("User {} reset their password ({} session(s) ended)", userId, ended);

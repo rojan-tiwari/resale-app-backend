@@ -65,10 +65,11 @@ class PasswordRequestsValidationTest {
 
     @Test
     void resetPasswordMeasuresTheNewPasswordInBytesBecauseOfBcrypt() {
-        assertThat(validator.validate(new ResetPasswordRequest("abc", "a".repeat(72)))).isEmpty();
-        assertThat(invalidFields(new ResetPasswordRequest("abc", "a".repeat(73)))).containsExactly("newPassword");
+        String phrase = "correct horse battery staple ".repeat(3);
+        assertThat(validator.validate(new ResetPasswordRequest("abc", phrase.substring(0, 72)))).isEmpty();
+        assertThat(invalidFields(new ResetPasswordRequest("abc", phrase.substring(0, 73)))).containsExactly("newPassword");
         // 25 Devanagari letters are 25 characters but 75 bytes.
-        assertThat(invalidFields(new ResetPasswordRequest("abc", "क".repeat(25)))).containsExactly("newPassword");
+        assertThat(invalidFields(new ResetPasswordRequest("abc", "नेपालकोराजधानीकाठमाडौंहोम"))).containsExactly("newPassword");
     }
 
     @Test

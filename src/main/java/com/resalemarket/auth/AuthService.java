@@ -4,9 +4,15 @@ import com.resalemarket.auth.dto.AuthResponse;
 import com.resalemarket.auth.dto.ChangePasswordRequest;
 import com.resalemarket.auth.dto.LoginRequest;
 import com.resalemarket.auth.dto.RegisterRequest;
+import com.resalemarket.auth.dto.TwoStepLoginRequest;
 import com.resalemarket.auth.entity.RevocationReason;
+import com.resalemarket.auth.twostep.TwoStepChallenges;
+import com.resalemarket.auth.twostep.TwoStepRateLimits;
+import com.resalemarket.auth.twostep.TwoStepService;
+import com.resalemarket.common.config.LegalProperties;
 import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.common.exception.ForbiddenException;
+import com.resalemarket.common.exception.InvalidTokenException;
 import com.resalemarket.common.exception.UnauthorizedException;
 import com.resalemarket.user.UserService;
 import com.resalemarket.user.dto.NewUser;
@@ -40,6 +46,8 @@ public class AuthService {
 
     static final String SESSION_EXPIRED = "Your session has expired. Please sign in again.";
 
+    static final String CHALLENGE_EXPIRED = "Your sign-in took too long. Please sign in again.";
+
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserService userService;
@@ -48,6 +56,11 @@ public class AuthService {
     private final AccessTokenService accessTokens;
     private final RefreshTokenService refreshTokens;
     private final AuthProperties properties;
+    private final PasswordScreening passwordScreening;
+    private final TwoStepService twoStep;
+    private final TwoStepChallenges twoStepChallenges;
+    private final TwoStepRateLimits twoStepRateLimits;
+    private final LegalProperties legal;
 
     public AuthService(
             UserService userService,
@@ -55,13 +68,23 @@ public class AuthService {
             AuthenticationManager authenticationManager,
             AccessTokenService accessTokens,
             RefreshTokenService refreshTokens,
-            AuthProperties properties) {
+            AuthProperties properties,
+            PasswordScreening passwordScreening,
+            TwoStepService twoStep,
+            TwoStepChallenges twoStepChallenges,
+            TwoStepRateLimits twoStepRateLimits,
+            LegalProperties legal) {
         this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.accessTokens = accessTokens;
         this.refreshTokens = refreshTokens;
         this.properties = properties;
+        this.passwordScreening = passwordScreening;
+        this.twoStep = twoStep;
+        this.twoStepChallenges = twoStepChallenges;
+        this.twoStepRateLimits = twoStepRateLimits;
+        this.legal = legal;
     }
 
     /**
@@ -70,9 +93,10 @@ public class AuthService {
      * @throws com.resalemarket.common.exception.ConflictException if the e-mail address is already registered
      */
     public UserResponse register(RegisterRequest request) {
+        passwordScreening.require("password", request.password(), request.email(), request.displayName());
         String passwordHash = passwordEncoder.encode(request.password());
         UserResponse user = userService.createUser(
-                new NewUser(request.email(), passwordHash, request.displayName(), request.phone()));
+                new NewUser(request.email(), passwordHash, request.displayName(), request.phone(), legal.termsVersion()));
         log.info("Registered user {}", user.id());
         return user;
     }
@@ -82,10 +106,14 @@ public class AuthService {
      * row lock it for a while ({@code app.auth.max-failed-logins}, {@code app.auth.lockout-duration}); a correct one resets the count.
      * The lock is only ever revealed to someone who knows the password: a wrong password still gets the plain 401.
      *
+     * <p>An account with two-step sign-in does not get a session here: the answer is a challenge, and the session starts when
+     * {@link #completeTwoStep} has seen a right code. The wrong-password count is then <em>not</em> cleared by the password step (only
+     * by the whole sign-in), so a wrong code counts towards the same lock-out as a wrong password.
+     *
      * @throws UnauthorizedException if the address is unknown or the password is wrong (the same answer for both)
      * @throws ForbiddenException    if the password is right but the account is suspended or locked
      */
-    public AuthSession login(LoginRequest request, ClientInfo client) {
+    public LoginResult login(LoginRequest request, ClientInfo client) {
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -102,6 +130,36 @@ public class AuthService {
 
         UserResponse user = userService.findActiveByEmail(authentication.getName())
                 .orElseThrow(() -> new UnauthorizedException(INVALID_CREDENTIALS));
+        if (twoStep.isEnabled(user.id())) {
+            return new LoginResult.SecondStepRequired(twoStepChallenges.issue(user.id()), twoStepChallenges.ttlSeconds());
+        }
+        return new LoginResult.SignedIn(startSession(user, client));
+    }
+
+    /**
+     * The second step: the challenge from {@link #login} and a code from the authenticator app (or an unused recovery code). A wrong code is a
+     * field error and counts like a wrong password towards the lock-out; codes are also limited per account.
+     *
+     * @throws InvalidTokenException    if the challenge is forged or older than a few minutes (the person starts again from the password)
+     * @throws FieldValidationException on {@code code} if it is wrong
+     * @throws ForbiddenException       if the account is locked
+     * @throws UnauthorizedException    if the account may no longer sign in
+     */
+    public AuthSession completeTwoStep(TwoStepLoginRequest request, ClientInfo client) {
+        UUID userId = twoStepChallenges.verify(request.challenge()).orElseThrow(() -> new InvalidTokenException(CHALLENGE_EXPIRED));
+        twoStepRateLimits.verify(userId);
+        UserResponse user = userService.findActiveById(userId).orElseThrow(() -> new UnauthorizedException(INVALID_CREDENTIALS));
+        if (userService.isLockedOut(userId)) {
+            throw new ForbiddenException("This account is temporarily locked. Please try again later.");
+        }
+        if (!twoStep.verifyForSignIn(userId, request.code())) {
+            userService.recordFailedLogin(user.email(), properties.maxFailedLogins(), properties.lockoutDuration());
+            throw new FieldValidationException("code", TwoStepService.CODE_REFUSED);
+        }
+        return startSession(user, client);
+    }
+
+    private AuthSession startSession(UserResponse user, ClientInfo client) {
         userService.recordSuccessfulLogin(user.id());
         String refreshToken = refreshTokens.start(user.id(), client);
         log.info("User {} signed in", user.id());
@@ -168,6 +226,7 @@ public class AuthService {
             throw new FieldValidationException("newPassword", "Choose a password that is different from your current one.");
         }
 
+        passwordScreening.require("newPassword", request.newPassword(), user.email(), user.displayName());
         userService.replacePassword(userId, passwordEncoder.encode(request.newPassword()));
         int ended = refreshTokens.revokeAll(userId, RevocationReason.PASSWORD_CHANGED);
         log.info("User {} changed their password ({} session(s) ended)", userId, ended);

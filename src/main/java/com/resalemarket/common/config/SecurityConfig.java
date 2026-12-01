@@ -53,6 +53,7 @@ public class SecurityConfig {
     /** Public read-only API endpoints: reference data, the category tree, search and the home page lists. */
     private static final String[] PUBLIC_GET_ENDPOINTS = {
         "/api/v1/system/ping",
+        "/api/v1/system/legal",
         "/api/v1/locations/**",
         "/api/v1/categories",
         "/api/v1/categories/*",
@@ -83,6 +84,7 @@ public class SecurityConfig {
     private static final String[] PUBLIC_POST_ENDPOINTS = {
         "/api/v1/auth/register",
         "/api/v1/auth/login",
+        "/api/v1/auth/login/two-step",
         "/api/v1/auth/refresh",
         "/api/v1/auth/logout",
         "/api/v1/auth/forgot-password",

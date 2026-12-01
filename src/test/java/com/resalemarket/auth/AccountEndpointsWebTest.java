@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.resalemarket.auth.twostep.TwoStepService;
 import com.resalemarket.common.config.CorsProperties;
 import com.resalemarket.common.config.JwtConfig;
 import com.resalemarket.common.config.JwtProperties;
@@ -85,6 +86,10 @@ class AccountEndpointsWebTest {
 
     @MockitoBean
     private AuthRateLimits rateLimits;
+
+    /** Needed by the interceptor in front of the administration area, which a web slice picks up along with the controllers. */
+    @MockitoBean
+    private TwoStepService twoStep;
 
     /** Needed by {@link SecurityConfig}'s authentication manager; sign-in itself is not exercised here. */
     @MockitoBean
@@ -458,7 +463,7 @@ class AccountEndpointsWebTest {
                 .andExpect(header().string("Retry-After", "600"));
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"sita@example.com\",\"password\":\"correct horse\",\"displayName\":\"Sita\"}"))
+                        .content("{\"email\":\"sita@example.com\",\"password\":\"correct horse\",\"displayName\":\"Sita\",\"acceptTerms\":true}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "3600"));
 
