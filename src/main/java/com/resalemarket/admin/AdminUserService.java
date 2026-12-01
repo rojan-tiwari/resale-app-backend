@@ -70,6 +70,24 @@ public class AdminUserService {
         return withCounts(reactivated);
     }
 
+    @Transactional
+    public AdminUserResponse grantAdministrator(UUID actorId, UUID id) {
+        AdminUserView granted = userService.grantAdministrator(actorId, id);
+        auditLog.record(actorId, AuditAction.USER_ADMIN_GRANTED, AuditTarget.USER, id, Map.of());
+        return withCounts(granted);
+    }
+
+    /**
+     * No sessions are ended: the person stays signed in as an ordinary member, and the administration area refuses their old token on the
+     * very next request because it reads the role afresh ({@link AdminAccessInterceptor}).
+     */
+    @Transactional
+    public AdminUserResponse revokeAdministrator(UUID actorId, UUID id) {
+        AdminUserView revoked = userService.revokeAdministrator(actorId, id);
+        auditLog.record(actorId, AuditAction.USER_ADMIN_REVOKED, AuditTarget.USER, id, Map.of());
+        return withCounts(revoked);
+    }
+
     private AdminUserResponse withCounts(AdminUserView user) {
         return AdminUserResponse.of(user, listingService.sellerCounts(List.of(user.id())).getOrDefault(user.id(), NONE));
     }

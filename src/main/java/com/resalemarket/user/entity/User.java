@@ -127,6 +127,20 @@ public class User {
         return true;
     }
 
+    public boolean hasRole(String roleName) {
+        return roles.stream().anyMatch(role -> role.getName().equals(roleName));
+    }
+
+    /** Adds a role. The caller has checked who may be given it. */
+    public void grantRole(Role role) {
+        roles.add(role);
+    }
+
+    /** Takes a role away. The caller has checked who may lose it. */
+    public void revokeRole(String roleName) {
+        roles.removeIf(role -> role.getName().equals(roleName));
+    }
+
     /** An administrator suspends the account. The caller has checked who may be suspended and that it is active. */
     public void suspend(Instant now, String reason) {
         status = UserStatus.SUSPENDED;
