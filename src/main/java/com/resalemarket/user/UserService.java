@@ -81,7 +81,11 @@ public class UserService {
 
         // Flushing makes two things happen inside this call: the database-generated timestamps are read back for the
         // response, and a concurrent registration of the same e-mail fails on uq_users_email (HTTP 409) right here.
-        User user = userRepository.saveAndFlush(User.register(email, newUser.passwordHash(), role));
+        User registered = User.register(email, newUser.passwordHash(), role);
+        if (newUser.acceptedTermsVersion() != null) {
+            registered.acceptTerms(clock.instant(), newUser.acceptedTermsVersion());
+        }
+        User user = userRepository.saveAndFlush(registered);
         UserProfile profile = profileRepository.saveAndFlush(
                 UserProfile.create(user, newUser.displayName(), NepalPhone.normalise(newUser.phone())));
         return mapper.toResponse(user, profile);
@@ -191,6 +195,30 @@ public class UserService {
         List<UUID> inGoodStanding = userRepository.findAllById(ids).stream().filter(UserService::isActive).map(User::getId).toList();
         return profileRepository.findAllById(inGoodStanding).stream()
                 .collect(Collectors.toMap(UserProfile::getId, UserProfile::getDisplayName));
+    }
+
+    /**
+     * Closes an account at its owner's request: status {@code DELETED}, the e-mail address replaced by a placeholder, the password by a hash
+     * nobody knows, and the name, phone number, text and place of the profile cleared. What other modules keep about the person is theirs to
+     * remove (see {@code AccountService}).
+     *
+     * @throws BusinessRuleException if the account is an administrator's (the role must be removed first)
+     */
+    @Transactional
+    public void close(UUID userId, String unusableHash) {
+        User user = userRepository.findWithLockById(userId).orElseThrow(() -> new ResourceNotFoundException("User", userId));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw sessionEnded();
+        }
+        if (user.hasRole(Role.ADMIN)) {
+            throw new BusinessRuleException("An administrator's account cannot be deleted. Another administrator must remove your administrator role first.");
+        }
+        user.close("deleted-" + userId + "@deleted.invalid", unusableHash);
+        userRepository.saveAndFlush(user);
+        UserProfile profile = profileRepository.findById(userId).orElseThrow(() -> missingProfile(userId));
+        profile.update("Deleted member", null, false, null, null, null, null);
+        profileRepository.saveAndFlush(profile);
+        log.info("User {} closed their account", userId);
     }
 
     /** Whether wrong passwords (or codes) have locked the account for the moment. */

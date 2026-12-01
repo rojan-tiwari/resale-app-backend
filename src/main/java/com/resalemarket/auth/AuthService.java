@@ -9,6 +9,7 @@ import com.resalemarket.auth.entity.RevocationReason;
 import com.resalemarket.auth.twostep.TwoStepChallenges;
 import com.resalemarket.auth.twostep.TwoStepRateLimits;
 import com.resalemarket.auth.twostep.TwoStepService;
+import com.resalemarket.common.config.LegalProperties;
 import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.common.exception.ForbiddenException;
 import com.resalemarket.common.exception.InvalidTokenException;
@@ -59,6 +60,7 @@ public class AuthService {
     private final TwoStepService twoStep;
     private final TwoStepChallenges twoStepChallenges;
     private final TwoStepRateLimits twoStepRateLimits;
+    private final LegalProperties legal;
 
     public AuthService(
             UserService userService,
@@ -70,7 +72,8 @@ public class AuthService {
             PasswordScreening passwordScreening,
             TwoStepService twoStep,
             TwoStepChallenges twoStepChallenges,
-            TwoStepRateLimits twoStepRateLimits) {
+            TwoStepRateLimits twoStepRateLimits,
+            LegalProperties legal) {
         this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
@@ -81,6 +84,7 @@ public class AuthService {
         this.twoStep = twoStep;
         this.twoStepChallenges = twoStepChallenges;
         this.twoStepRateLimits = twoStepRateLimits;
+        this.legal = legal;
     }
 
     /**
@@ -92,7 +96,7 @@ public class AuthService {
         passwordScreening.require("password", request.password(), request.email(), request.displayName());
         String passwordHash = passwordEncoder.encode(request.password());
         UserResponse user = userService.createUser(
-                new NewUser(request.email(), passwordHash, request.displayName(), request.phone()));
+                new NewUser(request.email(), passwordHash, request.displayName(), request.phone(), legal.termsVersion()));
         log.info("Registered user {}", user.id());
         return user;
     }

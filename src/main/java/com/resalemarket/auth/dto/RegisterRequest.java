@@ -4,8 +4,10 @@ import com.resalemarket.common.validation.MaxUtf8Bytes;
 import com.resalemarket.common.validation.StrongPassword;
 import com.resalemarket.user.NepalPhone;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -27,7 +29,11 @@ public record RegisterRequest(
                 String displayName,
         @Schema(description = "Optional Nepali mobile number, with or without +977", example = "9812345678", nullable = true)
                 @Pattern(regexp = NepalPhone.INPUT_PATTERN, message = "must be a Nepali mobile number such as 9812345678")
-                String phone) {
+                String phone,
+        @Schema(description = "Must be true: the person has read and accepts the terms of use and the privacy notice", example = "true")
+                @NotNull(message = "must be accepted")
+                @AssertTrue(message = "must be accepted")
+                Boolean acceptTerms) {
 
     /**
      * Surrounding whitespace is dropped before validation, so a name of " A " is rejected as too short rather than

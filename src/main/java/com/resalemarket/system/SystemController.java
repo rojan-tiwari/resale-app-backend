@@ -1,5 +1,6 @@
 package com.resalemarket.system;
 
+import com.resalemarket.common.config.LegalProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.CacheControl;
@@ -14,9 +15,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class SystemController {
 
     private final SystemInfoService systemInfoService;
+    private final LegalProperties legal;
 
-    public SystemController(SystemInfoService systemInfoService) {
+    public SystemController(SystemInfoService systemInfoService, LegalProperties legal) {
         this.systemInfoService = systemInfoService;
+        this.legal = legal;
+    }
+
+    @GetMapping("/legal")
+    @Operation(summary = "Who runs the marketplace and which terms apply", description = "Public. Feeds the terms and privacy pages; cacheable for a few minutes.")
+    public ResponseEntity<LegalResponse> legal() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofMinutes(5)).cachePublic())
+                .body(new LegalResponse(legal.operatorName(), legal.contactEmail(), legal.termsVersion()));
     }
 
     @GetMapping("/ping")

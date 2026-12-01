@@ -152,6 +152,11 @@ app:
     # without it). Generate one with `openssl rand -hex 48`; `make setup` puts one in .env.
     secret: ${JWT_SECRET}
     access-token-ttl: 15m
+  legal:
+    # Named on the terms and privacy pages and recorded with every new account. contact-email is required in production.
+    operator-name: ${LEGAL_OPERATOR_NAME:ResaleMarket}
+    contact-email: ${LEGAL_CONTACT_EMAIL:}
+    terms-version: ${LEGAL_TERMS_VERSION:2026-12-01}
   auth:
     refresh-token-ttl: 14d       # sliding: every refresh starts a new period
     refresh-reuse-grace: 10s     # a just-rotated token presented again within this time is a tab race, not theft

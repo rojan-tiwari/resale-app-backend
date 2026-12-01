@@ -110,6 +110,12 @@ public class NotificationService {
         }
     }
 
+    /** Removes every notice of a person (when their account is deleted). */
+    @Transactional
+    public int deleteAll(UUID userId) {
+        return repository.deleteAllForUser(userId);
+    }
+
     /** Housekeeping: deletes notifications that were read before {@code before}. What the member has not read stays until they do. */
     @Transactional
     public int deleteReadBefore(java.time.Instant before) {

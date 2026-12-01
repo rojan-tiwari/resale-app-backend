@@ -55,6 +55,12 @@ public class PasswordResetTokens {
         return token.getUserId();
     }
 
+    /** Erases every reset link of a person (when an account is deleted). */
+    @Transactional
+    public int deleteAll(UUID userId) {
+        return repository.deleteAllForUser(userId);
+    }
+
     /** Housekeeping: deletes the links that expired before {@code before}, whether they were used or not. */
     @Transactional
     public int deleteExpiredBefore(Instant before) {

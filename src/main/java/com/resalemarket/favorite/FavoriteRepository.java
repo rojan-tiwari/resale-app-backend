@@ -23,6 +23,11 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
     @Query("select f.listingId from Favorite f where f.userId = :userId order by f.createdAt desc, f.id")
     List<UUID> findListingIdsByUserId(@Param("userId") UUID userId);
 
+    /** Everything the member saved (when their account is deleted). */
+    @Modifying
+    @Query("delete from Favorite f where f.userId = :userId")
+    int deleteAllByUser(@Param("userId") UUID userId);
+
     /** @return how many rows were removed (0 when the listing was not saved) */
     @Modifying
     @Query("delete from Favorite f where f.userId = :userId and f.listingId = :listingId")

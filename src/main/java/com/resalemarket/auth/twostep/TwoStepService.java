@@ -197,6 +197,22 @@ public class TwoStepService {
     }
 
     /**
+     * Makes sure the person at the keyboard is the owner before something that cannot be undone (deleting the account): the password and,
+     * when two-step sign-in is on, a current code or an unused recovery code. Counts against the same limit as the setup screen.
+     *
+     * @throws FieldValidationException on {@code currentPassword} or {@code code} if it is wrong or missing
+     */
+    @Transactional
+    public void requireIdentity(UUID userId, String currentPassword, String code) {
+        limits.manage(userId);
+        UserResponse user = userService.getActiveAccount(userId);
+        requirePassword(user, currentPassword);
+        if (totps.existsConfirmed(userId) && !verifyForSignIn(userId, code)) {
+            throw new FieldValidationException("code", CODE_REFUSED);
+        }
+    }
+
+    /**
      * Checks the second step of a sign-in: the six digits of the app, or an unused recovery code. A code of the app works once (and
      * not for an earlier time step than the last one used); a recovery code works once. Never throws for a wrong code.
      */

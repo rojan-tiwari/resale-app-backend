@@ -228,6 +228,7 @@ class AuthApiIntegrationTest {
         body.put("email", email);
         body.put("password", password);
         body.put("displayName", displayName);
+        body.put("acceptTerms", true);
         if (phone != null) {
             body.put("phone", phone);
         }

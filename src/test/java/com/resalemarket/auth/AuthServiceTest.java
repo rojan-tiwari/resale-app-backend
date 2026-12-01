@@ -17,6 +17,7 @@ import com.resalemarket.common.exception.FieldValidationException;
 import com.resalemarket.auth.twostep.TwoStepChallenges;
 import com.resalemarket.auth.twostep.TwoStepRateLimits;
 import com.resalemarket.auth.twostep.TwoStepService;
+import com.resalemarket.common.config.LegalProperties;
 import com.resalemarket.common.exception.ForbiddenException;
 import com.resalemarket.common.exception.InvalidTokenException;
 import com.resalemarket.common.exception.UnauthorizedException;
@@ -94,7 +95,8 @@ class AuthServiceTest {
         service = new AuthService(
                 userService, passwordEncoder, authenticationManager, accessTokens, refreshTokens, properties,
                 new PasswordScreening(password -> breached),
-                twoStep, twoStepChallenges, twoStepRateLimits);
+                twoStep, twoStepChallenges, twoStepRateLimits,
+                new LegalProperties("ResaleMarket", "", "2026-12-01"));
     }
 
     private Authentication authenticated() {
@@ -109,7 +111,7 @@ class AuthServiceTest {
         when(userService.createUser(any(NewUser.class))).thenReturn(user);
 
         UserResponse result =
-                service.register(new RegisterRequest("sita@example.com", "correct horse", "Sita", "9812345678"));
+                service.register(new RegisterRequest("sita@example.com", "correct horse", "Sita", "9812345678", true));
 
         ArgumentCaptor<NewUser> handedOn = ArgumentCaptor.forClass(NewUser.class);
         verify(userService).createUser(handedOn.capture());
@@ -117,6 +119,7 @@ class AuthServiceTest {
         assertThat(handedOn.getValue().email()).isEqualTo("sita@example.com");
         assertThat(handedOn.getValue().displayName()).isEqualTo("Sita");
         assertThat(handedOn.getValue().phone()).isEqualTo("9812345678");
+        assertThat(handedOn.getValue().acceptedTermsVersion()).as("the version of the terms the person agreed to").isEqualTo("2026-12-01");
         assertThat(handedOn.getValue().toString()).doesNotContain("hashed", "correct horse");
         assertThat(result).isSameAs(user);
     }
@@ -423,7 +426,7 @@ class AuthServiceTest {
 
     @Test
     void aPasswordThatContainsTheAddressOrTheNameIsRefusedBeforeAnythingIsHashedOrStored() {
-        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "sita-loves-her-garden", "Sita", null)))
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "sita-loves-her-garden", "Sita", null, true)))
                 .isInstanceOf(FieldValidationException.class)
                 .satisfies(ex -> assertThat(((FieldValidationException) ex).getViolations().get(0).field()).isEqualTo("password"));
 
@@ -435,7 +438,7 @@ class AuthServiceTest {
     void aPasswordFromAPublishedBreachIsRefusedOnRegistration() {
         breached = true;
 
-        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "my tea garden is far away", "Sita", null)))
+        assertThatThrownBy(() -> service.register(new RegisterRequest("sita@example.com", "my tea garden is far away", "Sita", null, true)))
                 .isInstanceOf(FieldValidationException.class)
                 .hasMessage("One or more fields are invalid.");
 

@@ -30,6 +30,11 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Query("delete from PasswordResetToken t where t.userId = :userId and t.usedAt is null")
     int deleteUnusedForUser(@Param("userId") UUID userId);
 
+    /** Every token of the person, used or not (when an account is deleted). */
+    @Modifying
+    @Query("delete from PasswordResetToken t where t.userId = :userId")
+    int deleteAllForUser(@Param("userId") UUID userId);
+
     /**
      * Like {@link #deleteUnusedForUser} but leaves one link alone: the one being used right now, whose "used" mark is still
      * waiting to be written. Excluding it by id means the outcome does not depend on the order Hibernate flushes in.

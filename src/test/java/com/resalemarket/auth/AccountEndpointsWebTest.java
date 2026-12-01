@@ -463,7 +463,7 @@ class AccountEndpointsWebTest {
                 .andExpect(header().string("Retry-After", "600"));
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"sita@example.com\",\"password\":\"correct horse\",\"displayName\":\"Sita\"}"))
+                        .content("{\"email\":\"sita@example.com\",\"password\":\"correct horse\",\"displayName\":\"Sita\",\"acceptTerms\":true}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "3600"));
 

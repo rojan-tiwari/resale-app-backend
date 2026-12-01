@@ -38,7 +38,7 @@ class FlywayMigrationIntegrationTest {
         Integer applied = jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
 
         assertThat(failed).isZero();
-        assertThat(applied).isGreaterThanOrEqualTo(15);
+        assertThat(applied).isGreaterThanOrEqualTo(16);
     }
 
     @Test
@@ -108,6 +108,15 @@ class FlywayMigrationIntegrationTest {
         jdbc.update("INSERT INTO user_totp (user_id, secret_encrypted) VALUES (?, 'x')", user);
 
         assertThatThrownBy(() -> jdbc.update("UPDATE user_totp SET last_used_step = -1 WHERE user_id = ?", user))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theTermsAreRecordedWithTheirVersionOrNotAtAll() {
+        UUID user = insertUser("terms@example.com");
+        jdbc.update("UPDATE users SET terms_accepted_at = now(), terms_version = '2026-12-01' WHERE id = ?", user);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET terms_version = NULL WHERE id = ?", user))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

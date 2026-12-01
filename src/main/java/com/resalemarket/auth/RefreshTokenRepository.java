@@ -38,6 +38,11 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Query("delete from RefreshToken t where t.expiresAt < :before")
     int deleteExpiredBefore(@Param("before") Instant before);
 
+    /** Deletes every token of one person, used or not (their IP address and browser are personal data); returns how many there were. */
+    @Modifying
+    @Query("delete from RefreshToken t where t.userId = :userId")
+    int deleteAllForUser(@Param("userId") UUID userId);
+
     /** Revokes every token of the family that is still valid; returns how many there were. */
     @Modifying
     @Query("update RefreshToken t set t.revokedAt = :now, t.revokedReason = :reason "
