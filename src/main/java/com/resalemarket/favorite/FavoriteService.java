@@ -66,6 +66,12 @@ public class FavoriteService {
         return toResponses(List.of(saved)).get(0);
     }
 
+    /** Forgets everything the member saved (when their account is deleted). */
+    @Transactional
+    public int removeAll(UUID userId) {
+        return repository.deleteAllByUser(userId);
+    }
+
     /** Removes a saved listing. Removing one that is not saved is fine (nothing to do), so a double click does no harm. */
     @Transactional
     public void remove(UUID userId, UUID listingId) {

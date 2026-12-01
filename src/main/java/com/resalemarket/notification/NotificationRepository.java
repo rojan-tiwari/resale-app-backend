@@ -29,6 +29,11 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     long deleteByIdAndUserId(UUID id, UUID userId);
 
     /** Deletes notifications that were read before {@code before}: served by {@code idx_notifications_read_at}. Unread ones are never touched. */
+    /** Every notice of one person, read or not (when their account is deleted). */
+    @Modifying
+    @Query("delete from Notification n where n.userId = :userId")
+    int deleteAllForUser(@Param("userId") UUID userId);
+
     @Modifying
     @Query("delete from Notification n where n.readAt is not null and n.readAt < :before")
     int deleteReadBefore(@Param("before") Instant before);

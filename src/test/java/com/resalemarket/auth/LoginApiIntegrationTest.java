@@ -557,6 +557,7 @@ class LoginApiIntegrationTest {
         body.put("email", email);
         body.put("password", PASSWORD);
         body.put("displayName", "Sita Sharma");
+        body.put("acceptTerms", true);
         mockMvc.perform(post(REGISTER).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isCreated());
     }

@@ -114,6 +114,12 @@ public class RefreshTokenService {
         return repository.revokeActiveForUser(userId, clock.instant(), reason);
     }
 
+    /** Erases the sessions of a person for good, with the address and browser each one remembers (when an account is deleted). */
+    @Transactional
+    public int deleteAll(UUID userId) {
+        return repository.deleteAllForUser(userId);
+    }
+
     /** Housekeeping: deletes the tokens that expired before {@code before} (the sessions they belonged to ended on their own). */
     @Transactional
     public int deleteExpiredBefore(Instant before) {

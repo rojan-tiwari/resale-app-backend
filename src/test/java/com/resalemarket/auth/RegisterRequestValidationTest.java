@@ -38,38 +38,45 @@ class RegisterRequestValidationTest {
     }
 
     private static RegisterRequest withPassword(String password) {
-        return new RegisterRequest("sita@example.com", password, "Sita Sharma", null);
+        return new RegisterRequest("sita@example.com", password, "Sita Sharma", null, true);
     }
 
     @Test
     void aCompleteRequestIsValid() {
-        assertThat(validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", "9812345678")))
+        assertThat(validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", "9812345678", true)))
                 .isEmpty();
     }
 
     @Test
     void thePhoneNumberIsOptional() {
-        assertThat(validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", null)))
+        assertThat(validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", null, true)))
                 .isEmpty();
     }
 
     @Test
+    void theTermsMustBeAccepted() {
+        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", null, false))).containsExactly("acceptTerms");
+        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", null, null))).containsExactly("acceptTerms");
+        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", "Sita Sharma", null, true))).isEmpty();
+    }
+
+    @Test
     void everyRequiredFieldIsReportedWhenMissing() {
-        assertThat(invalidFields(new RegisterRequest(null, null, null, null)))
+        assertThat(invalidFields(new RegisterRequest(null, null, null, null, true)))
                 .containsExactlyInAnyOrder("email", "password", "displayName");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"plain", "a@b", "@example.com", "sita@", "two words@example.com"})
     void rejectsMalformedEmailAddresses(String email) {
-        assertThat(invalidFields(new RegisterRequest(email, "correct horse", "Sita", null))).contains("email");
+        assertThat(invalidFields(new RegisterRequest(email, "correct horse", "Sita", null, true))).contains("email");
     }
 
     @Test
     void rejectsAnEmailLongerThan254Characters() {
         String email = "a".repeat(250) + "@b.co";
 
-        assertThat(invalidFields(new RegisterRequest(email, "correct horse", "Sita", null))).contains("email");
+        assertThat(invalidFields(new RegisterRequest(email, "correct horse", "Sita", null, true))).contains("email");
     }
 
     @Test
@@ -114,7 +121,7 @@ class RegisterRequestValidationTest {
 
     @Test
     void surroundingWhitespaceIsDroppedBeforeValidation() {
-        RegisterRequest request = new RegisterRequest("  sita@example.com ", "correct horse", "  Sita Sharma ", " 9812345678 ");
+        RegisterRequest request = new RegisterRequest("  sita@example.com ", "correct horse", "  Sita Sharma ", " 9812345678 ", true);
 
         assertThat(request.email()).isEqualTo("sita@example.com");
         assertThat(request.displayName()).isEqualTo("Sita Sharma");
@@ -124,9 +131,9 @@ class RegisterRequestValidationTest {
 
     @Test
     void aDisplayNameThatIsTooShortOnceTrimmedIsRejected() {
-        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", " A ", null)))
+        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", " A ", null, true)))
                 .containsExactly("displayName");
-        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", "A".repeat(81), null)))
+        assertThat(invalidFields(new RegisterRequest("sita@example.com", "correct horse", "A".repeat(81), null, true)))
                 .containsExactly("displayName");
     }
 
@@ -134,7 +141,7 @@ class RegisterRequestValidationTest {
     @ValueSource(strings = {"", "123", "9512345678", "98123456789", "+9769812345678", "98 12345678"})
     void rejectsPhoneNumbersThatAreNotNepaliMobileNumbers(String phone) {
         Set<ConstraintViolation<RegisterRequest>> violations =
-                validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita", phone));
+                validator.validate(new RegisterRequest("sita@example.com", "correct horse", "Sita", phone, true));
 
         assertThat(violations).extracting(violation -> violation.getPropertyPath().toString()).containsExactly("phone");
     }

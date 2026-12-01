@@ -31,6 +31,7 @@ class MassAssignmentIntegrationTest extends ListingIntegrationSupportAccess {
         body.put("email", email);
         body.put("password", "correct horse battery");
         body.put("displayName", "Mass Assign");
+        body.put("acceptTerms", true);
         body.put("roles", List.of("ROLE_ADMIN"));
         body.put("status", "SUSPENDED");
         body.put("emailVerified", true);

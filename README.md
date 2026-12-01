@@ -29,6 +29,7 @@ Everything comes from environment variables; nothing is read from a file in the 
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | yes (prod) | SMTP (STARTTLS) for the password-reset e-mail |
 | `STORAGE_ROOT` | no | folder for uploaded photos (default `./data/uploads`; `/data/uploads` in the image, a volume) |
 | `LISTING_REQUIRE_REVIEW` | no | `true`: new ads wait for an administrator's approval (default `false`) |
+| `LEGAL_OPERATOR_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_TERMS_VERSION` | `LEGAL_CONTACT_EMAIL`: yes (prod) | shown on the Terms and Privacy pages (`GET /system/legal`); the version is recorded with every new account |
 | `TWO_STEP_ENCRYPTION_KEY` | yes (prod) | base64 of 32 random bytes (`openssl rand -base64 32`): encrypts the authenticator secrets. Empty elsewhere = derived from `JWT_SECRET` |
 | `REQUIRE_ADMIN_TWO_STEP` | no | administrators need two-step sign-in before the administration area opens (default `false`, `true` in the prod profile) |
 | `PASSWORD_BREACH_CHECK` | no | `true`: also refuse new passwords found in published breaches (Have I Been Pwned range API, k-anonymity; needs outgoing HTTPS, fails open). Default `false` |

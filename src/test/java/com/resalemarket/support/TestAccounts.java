@@ -29,6 +29,7 @@ public final class TestAccounts {
         body.put("email", email);
         body.put("password", password);
         body.put("displayName", displayName);
+        body.put("acceptTerms", true);
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isCreated());
     }
