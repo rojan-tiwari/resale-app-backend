@@ -193,6 +193,11 @@ public class UserService {
                 .collect(Collectors.toMap(UserProfile::getId, UserProfile::getDisplayName));
     }
 
+    /** Whether wrong passwords (or codes) have locked the account for the moment. */
+    public boolean isLockedOut(UUID userId) {
+        return userRepository.findById(userId).map(user -> user.isLockedAt(clock.instant())).orElse(false);
+    }
+
     /** Whether the account exists and may sign in (not suspended or deleted): one row, no profile, for callers that only need to know. */
     public boolean isActive(UUID userId) {
         return userRepository.findById(userId).filter(UserService::isActive).isPresent();

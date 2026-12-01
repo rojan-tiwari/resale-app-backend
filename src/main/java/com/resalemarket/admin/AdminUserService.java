@@ -5,7 +5,10 @@ import com.resalemarket.audit.AuditAction;
 import com.resalemarket.audit.AuditLogService;
 import com.resalemarket.audit.AuditTarget;
 import com.resalemarket.auth.RefreshTokenService;
+import com.resalemarket.auth.twostep.TwoStepService;
 import com.resalemarket.auth.entity.RevocationReason;
+import com.resalemarket.common.exception.BusinessRuleException;
+import com.resalemarket.common.exception.ConflictException;
 import com.resalemarket.common.response.PageResponse;
 import com.resalemarket.listing.ListingService;
 import com.resalemarket.listing.dto.SellerListingCounts;
@@ -35,12 +38,15 @@ public class AdminUserService {
     private final ListingService listingService;
     private final RefreshTokenService refreshTokens;
     private final AuditLogService auditLog;
+    private final TwoStepService twoStep;
 
-    public AdminUserService(UserService userService, ListingService listingService, RefreshTokenService refreshTokens, AuditLogService auditLog) {
+    public AdminUserService(
+            UserService userService, ListingService listingService, RefreshTokenService refreshTokens, AuditLogService auditLog, TwoStepService twoStep) {
         this.userService = userService;
         this.listingService = listingService;
         this.refreshTokens = refreshTokens;
         this.auditLog = auditLog;
+        this.twoStep = twoStep;
     }
 
     public PageResponse<AdminUserResponse> search(AdminUserCriteria criteria, Pageable pageable) {
@@ -86,6 +92,23 @@ public class AdminUserService {
         AdminUserView revoked = userService.revokeAdministrator(actorId, id);
         auditLog.record(actorId, AuditAction.USER_ADMIN_REVOKED, AuditTarget.USER, id, Map.of());
         return withCounts(revoked);
+    }
+
+    /**
+     * Removes the two-step sign-in of an account whose owner has lost both the phone and the recovery codes (they sign in with the password alone
+     * and set it up again). Not for oneself: that is done in the account settings, with the password and a code.
+     */
+    @Transactional
+    public AdminUserResponse resetTwoStep(UUID actorId, UUID id) {
+        if (actorId.equals(id)) {
+            throw new BusinessRuleException("Turn off your own two-step sign-in in your account settings.");
+        }
+        AdminUserView target = userService.getForAdmin(id);
+        if (!twoStep.reset(id)) {
+            throw new ConflictException("This account does not use two-step sign-in.");
+        }
+        auditLog.record(actorId, AuditAction.USER_TWO_STEP_RESET, AuditTarget.USER, id, Map.of());
+        return withCounts(target);
     }
 
     private AdminUserResponse withCounts(AdminUserView user) {

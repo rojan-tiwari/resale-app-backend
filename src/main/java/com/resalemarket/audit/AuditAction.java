@@ -10,6 +10,8 @@ public enum AuditAction {
     USER_ADMIN_GRANTED,
     /** An administrator took the administrator role from another administrator. */
     USER_ADMIN_REVOKED,
+    /** An administrator removed the two-step sign-in of an account whose owner lost the phone and the recovery codes. */
+    USER_TWO_STEP_RESET,
     /** A listing that waited for review was approved and went live. */
     LISTING_APPROVED,
     LISTING_REJECTED,
