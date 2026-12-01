@@ -17,6 +17,7 @@ import com.resalemarket.user.UserService;
 import com.resalemarket.user.dto.AdminUserView;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -52,7 +53,10 @@ public class AdminUserService {
     public PageResponse<AdminUserResponse> search(AdminUserCriteria criteria, Pageable pageable) {
         PageResponse<AdminUserView> found = userService.searchForAdmin(criteria, pageable);
         Map<UUID, SellerListingCounts> counts = listingService.sellerCounts(found.content().stream().map(AdminUserView::id).toList());
-        List<AdminUserResponse> rows = found.content().stream().map(user -> AdminUserResponse.of(user, counts.getOrDefault(user.id(), NONE))).toList();
+        Set<UUID> withTwoStep = twoStep.enabledAmong(found.content().stream().map(AdminUserView::id).toList());
+        List<AdminUserResponse> rows = found.content().stream()
+                .map(user -> AdminUserResponse.of(user, counts.getOrDefault(user.id(), NONE), withTwoStep.contains(user.id())))
+                .toList();
         return PageResponse.from(new PageImpl<>(rows, pageable, found.totalElements()));
     }
 
@@ -112,6 +116,6 @@ public class AdminUserService {
     }
 
     private AdminUserResponse withCounts(AdminUserView user) {
-        return AdminUserResponse.of(user, listingService.sellerCounts(List.of(user.id())).getOrDefault(user.id(), NONE));
+        return AdminUserResponse.of(user, listingService.sellerCounts(List.of(user.id())).getOrDefault(user.id(), NONE), twoStep.isEnabled(user.id()));
     }
 }

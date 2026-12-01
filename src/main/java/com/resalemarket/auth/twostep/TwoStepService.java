@@ -11,9 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -99,6 +101,12 @@ public class TwoStepService {
     @Transactional(readOnly = true)
     public boolean isEnabled(UUID userId) {
         return totps.existsConfirmed(userId);
+    }
+
+    /** Which of these accounts have two-step sign-in in force: one query, for an administrator's list. */
+    @Transactional(readOnly = true)
+    public Set<UUID> enabledAmong(Collection<UUID> userIds) {
+        return userIds.isEmpty() ? Set.of() : Set.copyOf(totps.findConfirmedAmong(userIds));
     }
 
     /** Whether the administration area must turn this account away until it has two-step sign-in. */

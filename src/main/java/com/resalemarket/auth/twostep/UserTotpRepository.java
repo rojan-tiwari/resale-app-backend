@@ -1,5 +1,7 @@
 package com.resalemarket.auth.twostep;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -9,6 +11,9 @@ interface UserTotpRepository extends JpaRepository<UserTotp, UUID> {
 
     @Query("select count(t) > 0 from UserTotp t where t.userId = :userId and t.confirmedAt is not null")
     boolean existsConfirmed(UUID userId);
+
+    @Query("select t.userId from UserTotp t where t.userId in :userIds and t.confirmedAt is not null")
+    List<UUID> findConfirmedAmong(Collection<UUID> userIds);
 
     /**
      * Records that the code of this time step was used, but only if no later (or the same) step was used before. Exactly one of two requests that

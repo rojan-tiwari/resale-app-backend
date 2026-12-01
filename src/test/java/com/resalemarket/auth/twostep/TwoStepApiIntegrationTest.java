@@ -371,6 +371,20 @@ class TwoStepApiIntegrationTest extends ListingIntegrationSupportAccess {
     }
 
     @Test
+    void theAdministratorsListSaysWhoUsesTwoStep() throws Exception {
+        Member administrator = adminMember("tsadminlist");
+        Member with = member("tslistwith");
+        Member without = member("tslistwithout");
+        enrol(with);
+
+        call(get("/api/v1/admin/users/" + with.id()), administrator).andExpect(jsonPath("$.twoStepEnabled").value(true));
+        call(get("/api/v1/admin/users/" + without.id()), administrator).andExpect(jsonPath("$.twoStepEnabled").value(false));
+        call(get("/api/v1/admin/users?query=tslist"), administrator)
+                .andExpect(jsonPath("$.content[?(@.id == '" + with.id() + "')].twoStepEnabled").value(hasItem(true)))
+                .andExpect(jsonPath("$.content[?(@.id == '" + without.id() + "')].twoStepEnabled").value(hasItem(false)));
+    }
+
+    @Test
     void theProtectionGoesWhenTheAccountDoes() throws Exception {
         Member member = member("tscascade");
         enrol(member);
